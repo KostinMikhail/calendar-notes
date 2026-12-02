@@ -463,7 +463,8 @@ class SpellCheckHostState extends State<SpellCheckHost> {
     messenger?.hideCurrentSnackBar();
     // небольшое тёмное окошко внизу, в цветах приложения
     messenger?.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 3),
+      duration: const Duration(seconds: 5),
+      persist: false,
       behavior: SnackBarBehavior.floating,
       width: 300,
       elevation: 3,

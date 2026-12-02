@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:calendar_notes/backup.dart';
-import 'package:calendar_notes/main.dart' show kSurface;
 import 'package:calendar_notes/format_menu.dart' show PrefStore;
+import 'package:calendar_notes/main.dart' show kSurface;
+import 'package:calendar_notes/motion.dart' show motion;
 import 'package:calendar_notes/spell/personal_dictionary.dart';
 import 'package:calendar_notes/spell/spell_backend.dart';
 import 'package:calendar_notes/spell/spell_edit.dart';
@@ -636,6 +637,8 @@ void main() {
 
     testWidgets('нет вариантов — «Нет вариантов»; добавить в словарь',
         (tester) async {
+      motion.reset(userChoice: true);
+      addTearDown(motion.reset);
       await pumpEditor(tester, [
         {'insert': 'Кострома\n'}
       ]);
@@ -653,11 +656,66 @@ void main() {
       expect(snack.behavior, SnackBarBehavior.floating);
       expect(snack.backgroundColor, kSurface);
       expect(snack.width, lessThanOrEqualTo(320));
-      // «Отменить» в уведомлении (вызываем его действие)
-      tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+      await tester.tap(find.text('Отменить'));
       await settle(tester);
+      expect(find.text('Добавлено в словарь'), findsNothing);
       expect(engine.dictionary.contains('кострома'), isFalse);
       expect(hits(), ['Кострома']);
+    });
+
+    Future<void> confirmDictionaryAddition(
+        WidgetTester tester, String word) async {
+      final host = hostKey.currentState!;
+      final hit = host
+          .hitsBetween(0, c.document.length)
+          .singleWhere((hit) => hit.token.word == word);
+      host.openMenu(hit, const Offset(50, 50));
+      await settle(tester);
+      await tester.tap(find.text('Добавить в словарь'));
+      await tester.pump();
+      expect(engine.dictionary.contains(word), isTrue);
+    }
+
+    testWidgets('подтверждение добавления исчезает через 5000 мс',
+        (tester) async {
+      motion.reset(userChoice: true);
+      addTearDown(motion.reset);
+      await pumpEditor(tester, [
+        {'insert': 'превет\n'}
+      ]);
+
+      await confirmDictionaryAddition(tester, 'превет');
+      final confirmation = find.text('Добавлено в словарь');
+      expect(confirmation, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(confirmation, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(confirmation, findsNothing);
+    });
+
+    testWidgets('повторное добавление запускает новые 5000 мс',
+        (tester) async {
+      motion.reset(userChoice: true);
+      addTearDown(motion.reset);
+      await pumpEditor(tester, [
+        {'insert': 'превет teh\n'}
+      ]);
+
+      final confirmation = find.text('Добавлено в словарь');
+      await confirmDictionaryAddition(tester, 'превет');
+      expect(confirmation, findsOneWidget);
+      final firstDeadline =
+          tester.binding.clock.now().add(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+      await confirmDictionaryAddition(tester, 'teh');
+      expect(confirmation, findsOneWidget);
+      final remaining = firstDeadline.difference(tester.binding.clock.now());
+      await tester.pump(remaining);
+      expect(confirmation, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 4999) - remaining);
+      expect(confirmation, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(confirmation, findsNothing);
     });
 
     testWidgets('Esc закрывает меню', (tester) async {
