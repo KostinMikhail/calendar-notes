@@ -29,11 +29,19 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
   List<EmbedBuilder> get _embedBuilders =>
       const [DividerEmbedBuilder(), ImageEmbedBuilder(null)];
 
-  /// Редактор принимает картинки (Ctrl+V, перетаскивание)
-  bool get _acceptsImages => false;
+  /// В веб-заметках Ctrl+V передаётся браузерному событию paste.
+  bool get _usesBrowserNotePaste => false;
 
-  /// Вставить картинки (байты файла и тип) в позицию курсора
-  Future<void> _insertImages(List<(Uint8List, String)> files) async {}
+  bool _isBrowserPasteKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    return _usesBrowserNotePaste &&
+        !_ec.readOnly &&
+        event is! KeyUpEvent &&
+        event.physicalKey == PhysicalKeyboardKey.keyV &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed;
+  }
 
   // ---------- горячие клавиши ----------
 
@@ -86,8 +94,9 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
     if (ctrl && !shift && !alt) {
       // Ctrl+V: ссылка из буфера ложится на выделенный текст или
       // вставляется как ссылка; всё остальное — обычная вставка Quill.
-      // Буфер в вебе читается асинхронно, поэтому сразу отвечаем «handled».
+      // Для браузерной заметки даём браузеру отправить событие paste.
       if (physical == PhysicalKeyboardKey.keyV) {
+        if (_usesBrowserNotePaste) return KeyEventResult.ignored;
         if (event is KeyDownEvent) _smartPaste();
         return KeyEventResult.handled;
       }
@@ -243,9 +252,14 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         // клавиша уже обработана правилами задач (Flutter всё равно передаёт
         // её редактору, и Tab дал бы второй отступ)
         // ignore: experimental_member_use
-        onKeyPressed: (event, node) => identical(event, _taskConsumedKey)
-            ? KeyEventResult.handled
-            : null,
+        onKeyPressed: (event, node) {
+          if (_isBrowserPasteKey(event)) {
+            return KeyEventResult.skipRemainingHandlers;
+          }
+          return identical(event, _taskConsumedKey)
+              ? KeyEventResult.handled
+              : null;
+        },
         customStyles: DefaultStyles(
           link: const TextStyle(
             color: Color(0xFF5AB0FF),
@@ -520,37 +534,27 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
 
   // ---------- ссылки (как в Slack) ----------
 
-  /// Ctrl+V. Буфер в вебе читается асинхронно (и с разрешения браузера),
-  /// поэтому всё делаем после ответа «handled». Ошибка чтения — ничего не делаем.
-  Future<void> _smartPaste() async {
+  /// Вставка ссылки или обычного текста из браузерного события либо буфера
+  /// редактора шаблонов и приложения вне браузера.
+  Future<void> _smartPaste({String? browserText, bool hasHtml = false}) async {
     final sel = _ec.selection;
     if (!sel.isValid) return;
     final doc = _ec.document;
 
-    String? text;
-    try {
-      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-    } catch (_) {
-      return;
-    }
-    if (!mounted) return;
-
-    // в буфере нет текста — может быть, там картинка (снимок экрана)
-    if ((text == null || text.trim().isEmpty) && _acceptsImages) {
-      final img = await clipboardImage();
-      if (!mounted) return;
-      if (img != null) {
-        if (identical(doc, _ec.document)) await _insertImages([img]);
+    String? text = browserText;
+    if (text == null) {
+      try {
+        text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      } catch (_) {
         return;
       }
+    }
+    if (!mounted || !identical(doc, _ec.document) || _ec.selection != sel) {
+      return;
     }
 
     final url = _asUrl(text);
     if (url != null) {
-      // пока читали буфер, могли переключить день или сдвинуть курсор
-      if (!identical(doc, _ec.document) || _ec.selection != sel) {
-        return;
-      }
       // с выделением: текст остаётся и становится ссылкой;
       // без выделения: вставляется сам адрес как ссылка
       _applyLink(sel.start, sel.end - sel.start, text!.trim(), url);
@@ -559,10 +563,21 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
 
     // не ссылка — обычная вставка редактора (замена выделения, форматирование и т.д.)
     try {
-      // тот же метод, который Quill сам вызывает на Ctrl+V
       _taskPasteUntil = DateTime.now().add(const Duration(seconds: 2));
-      // ignore: experimental_member_use
-      await _ec.clipboardPaste();
+      if (browserText != null && !hasHtml) {
+        pasteNotePlainText(_ec, browserText);
+      } else {
+        // Сохраняем обычную вставку Quill для форматированного буфера.
+        // ignore: experimental_member_use
+        final pasted = await _ec.clipboardPaste();
+        if (!pasted &&
+            browserText != null &&
+            mounted &&
+            identical(doc, _ec.document) &&
+            _ec.selection == sel) {
+          pasteNotePlainText(_ec, browserText);
+        }
+      }
     } catch (_) {
     } finally {
       // изменение доходит до чистки задач чуть позже — короткий запас

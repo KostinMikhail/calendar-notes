@@ -1096,6 +1096,12 @@ class _CalendarPageState extends State<CalendarPage>
     setBeforeUnloadHook(_onBeforeUnload);
     // картинки, перетащенные на страницу, — в заметку
     onImageDrops(_onDroppedImages);
+    onNotePaste(
+      _isClipboardEditorActive,
+      (reader) => unawaited(_onPastedImage(reader)),
+      (text, hasHtml) =>
+          unawaited(_smartPaste(browserText: text, hasHtml: hasHtml)),
+    );
   }
 
   @override
@@ -1108,6 +1114,7 @@ class _CalendarPageState extends State<CalendarPage>
     _saves.dispose();
     listenBrowserOnline(null);
     onImageDrops(null);
+    onNotePaste(null, null, null);
     _conn.dispose();
     _unknownDay.dispose();
     _revealSignal.dispose();
@@ -3027,17 +3034,47 @@ class _CalendarPageState extends State<CalendarPage>
   List<EmbedBuilder> get _embedBuilders => _pageEmbeds;
 
   @override
-  bool get _acceptsImages => true;
+  bool get _usesBrowserNotePaste => kIsWeb;
 
   bool _insertingImages = false;
 
   static const String _kInsertingImage = 'Вставляю картинку…';
 
-  /// Картинки — в позицию курсора открытой заметки (дня или темы), каждая
-  /// отдельной строкой. Картинка сжимается в браузере и пишется отдельным
-  /// документом; в заметку идёт только ссылка (сохранится автосохранением).
-  @override
-  Future<void> _insertImages(List<(Uint8List, String)> files) async {
+  bool _isClipboardEditorActive() =>
+      mounted &&
+      _editorFocus.hasFocus &&
+      !_controller.readOnly &&
+      !_noteHidden.value &&
+      !_backupBusy &&
+      !_signingOut &&
+      _loadedKey == _targetKey &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  Future<void> _onPastedImage(Future<(Uint8List, String)> reader) async {
+    final seq = _loadSeq;
+    final doc = _controller.document;
+    final (Uint8List, String) file;
+    try {
+      file = await reader;
+    } catch (_) {
+      if (mounted && seq == _loadSeq && identical(doc, _controller.document)) {
+        _taskNotice('Картинка не вставлена: не удалось прочитать буфер обмена');
+      }
+      return;
+    }
+    if (!mounted || seq != _loadSeq || !identical(doc, _controller.document)) {
+      return;
+    }
+    if (_insertingImages) {
+      _taskNotice('Картинка не вставлена: дождитесь загрузки предыдущей');
+      return;
+    }
+    await _insertImages([file], confirmUpload: true);
+  }
+
+  /// Картинки — отдельными строками. В заметке сохраняются только ссылки.
+  Future<void> _insertImages(List<(Uint8List, String)> files,
+      {bool confirmUpload = false}) async {
     if (files.isEmpty || _insertingImages || _backupBusy || _signingOut) {
       return;
     }
@@ -3047,6 +3084,15 @@ class _CalendarPageState extends State<CalendarPage>
       return;
     }
     final doc = _controller.document;
+    final seq = _loadSeq;
+    bool isCurrent() =>
+        mounted &&
+        !_backupBusy &&
+        !_signingOut &&
+        seq == _loadSeq &&
+        _loadedKey == key &&
+        _targetKey == key &&
+        identical(doc, _controller.document);
     _insertingImages = true;
     _setStatus(_kInsertingImage);
     var inserted = 0;
@@ -3059,38 +3105,28 @@ class _CalendarPageState extends State<CalendarPage>
           problem = 'не удалось открыть или она слишком большая';
           continue;
         }
-        // пока сжимали, могли открыть другую заметку
-        if (_loadedKey != key ||
-            !identical(doc, _controller.document) ||
-            _controller.readOnly) {
-          problem = 'открыта другая заметка';
-          break;
-        }
-        final String id;
         try {
-          id = _images.save(enc);
-        } catch (_) {
-          problem = 'нет входа';
+          final attached = await attachNoteImage(
+            controller: _controller,
+            isCurrent: isCurrent,
+            upload: () => _images.save(enc, confirmUpload: confirmUpload),
+          );
+          if (!mounted) return;
+          if (!attached) {
+            problem = 'открыта другая заметка';
+            break;
+          }
+        } catch (error) {
+          problem = describeError(error);
           break;
         }
-        final sel = _controller.selection;
-        final at = sel.isValid ? sel.start : doc.length - 1;
-        final ins =
-            blockEmbedInsertOps(doc.toDelta().toJson(), at, imageEmbedOp(id));
-        _controller.compose(
-            Delta.fromJson(ins.ops), _controller.selection, ChangeSource.local);
-        _controller.updateSelection(
-          TextSelection.collapsed(
-              offset: ins.caret.clamp(0, _controller.document.length - 1)),
-          ChangeSource.local,
-        );
         inserted++;
       }
     } finally {
       _insertingImages = false;
       if (mounted && _status.value == _kInsertingImage) _setStatus('');
     }
-    if (problem != null) {
+    if (mounted && problem != null) {
       _taskNotice(inserted > 0
           ? 'Вставлено картинок: $inserted, остальные — нет: $problem'
           : 'Картинка не вставлена: $problem');
