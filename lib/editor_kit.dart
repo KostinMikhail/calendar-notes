@@ -49,7 +49,12 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
   /// но только пока курсор стоит в поле заметки.
   bool _onGlobalKey(KeyEvent event) {
     // ввод закрыт (заметка ещё не загружена) — свои сочетания тоже
-    if (!_ef.hasFocus || _ec.readOnly) return false;
+    if (!_ef.hasFocus ||
+        _ec.readOnly ||
+        event.logicalKey == LogicalKeyboardKey.tab) {
+      // Tab обрабатывается только в onKeyPressed редактора.
+      return false;
+    }
     return _onEditorKey(_ef, event) == KeyEventResult.handled;
   }
 
@@ -130,7 +135,7 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
 
     if (!ctrl && !alt) {
       if (logical == LogicalKeyboardKey.tab) {
-        _handleTab(shift);
+        if (event is KeyDownEvent) _handleTab(shift);
         return KeyEventResult.handled;
       }
       if (logical == LogicalKeyboardKey.backspace && !shift) {
@@ -255,6 +260,11 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         onKeyPressed: (event, node) {
           if (_isBrowserPasteKey(event)) {
             return KeyEventResult.skipRemainingHandlers;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.tab && !_ec.readOnly) {
+            // Один отступ на нажатие; не передаём обработанный Tab в Quill.
+            final result = _onEditorKey(_ef, event);
+            if (result != KeyEventResult.ignored) return result;
           }
           return identical(event, _taskConsumedKey)
               ? KeyEventResult.handled
