@@ -7,7 +7,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Ctrl+F stays unhandled with the note editor focused', (
+  testWidgets('Browser shortcuts stay unhandled with the editor focused', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -32,6 +32,18 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     expect(handled, isFalse);
     expect(editor.focusNode.hasFocus, isTrue);
+
+    final before = editor.controller.document.toDelta().toJson();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    final inspectHandled = await tester.sendKeyDownEvent(
+      LogicalKeyboardKey.keyC,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(inspectHandled, isFalse);
+    expect(editor.controller.document.toDelta().toJson(), before);
 
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpWidget(const SizedBox.shrink());
