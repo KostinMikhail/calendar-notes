@@ -66,6 +66,34 @@ def find(phrase, match):
     keys("key", "Escape")
     return where
 
+def check_trailing_spaces(x, y):
+    # Measure the actual painted letters, excluding the caret at Home.
+    left = x - 2
+    def ink():
+        area = screen().crop((left + 2, y - 12, left + 900, y + 14))
+        mask = ImageOps.grayscale(area).point(lambda v: 255 if v < 100 else 0)
+        return mask.getbbox()
+
+    for phrase in ("W", "Several words"):
+        keys("mousemove", str(x), str(y), "click", "1", "key", "ctrl+a")
+        keys("type", "--clearmodifiers", phrase)
+        keys("key", "Home")
+        until(lambda: ink() is not None, "No note text to measure")
+        time.sleep(0.3)
+        before = ink()
+        keys("key", "End")
+        keys("key", "--repeat", "64", "--delay", "12", "space")
+        keys("type", "X")
+        until(lambda: ink() and ink()[2] > before[2] + 100,
+              "Trailing spaces did not move the following letter")
+        keys("key", "BackSpace", "Home")
+        time.sleep(0.4)
+        after = ink()
+        assert after and max(abs(a - b) for a, b in zip(before, after)) <= 2, (
+            f"{phrase!r}: ink bounds changed from {before} to {after} after 64 spaces"
+        )
+        print(f"{phrase!r}: ink bounds {before} -> {after} after 64 spaces")
+
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory() as profile:
@@ -89,6 +117,7 @@ def main(directory):
             keys("type", "--clearmodifiers", " revised")
             find("phrase revised", True)
             find("absent phrase zzz", False)
+            check_trailing_spaces(x, y)
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
         except Exception:
             screen().save("/tmp/native-find-failure.png")
