@@ -215,6 +215,7 @@ class _NoteTextState extends State<_NoteText> {
 // Preserve browser text nodes while the caret blinks or the viewport scrolls,
 // so the browser's current Find result stays selected.
 class _LineInk {
+  static final _spaceRuns = RegExp(r'\s{2,}|\s+$');
   late final element = _svg('text');
   InlineSpan? _text;
   Size? _size;
@@ -253,7 +254,19 @@ class _LineInk {
       final style = parent.merge(source.style);
       final text = source.text ?? '';
       if (span is _BrowserSpan && text.isNotEmpty) {
-        _paintRun(paragraph, offset, text, style);
+        // SVG may collapse repeated or trailing whitespace when fitting
+        // textLength. Keep its advance separate from the painted glyphs.
+        var from = 0;
+        for (final gap in _spaceRuns.allMatches(text)) {
+          if (from < gap.start) {
+            _paintRun(paragraph, offset + from, text.substring(from, gap.start), style);
+          }
+          _paintRun(paragraph, offset + gap.start, gap.group(0)!, style, fitGlyphs: false);
+          from = gap.end;
+        }
+        if (from < text.length) {
+          _paintRun(paragraph, offset + from, text.substring(from), style);
+        }
       }
       offset += text.length;
       for (final child in source.children ?? const <InlineSpan>[]) {
@@ -268,8 +281,9 @@ class _LineInk {
     RenderParagraph paragraph,
     int start,
     String text,
-    TextStyle style,
-  ) {
+    TextStyle style, {
+    bool fitGlyphs = true,
+  }) {
     // A wrapped or bidirectional run has multiple boxes. Find the logical
     // range for each box without splitting surrogate pairs or graphemes.
     final boxes = paragraph.getBoxesForSelection(
@@ -318,7 +332,7 @@ class _LineInk {
         )
         ..textContent = text.substring(index, end);
       final width = math.max(0.0, box.right - box.left);
-      if (width > 0) {
+      if (fitGlyphs && width > 0) {
         part.setAttribute('textLength', width.toString());
         part.setAttribute('lengthAdjust', 'spacingAndGlyphs');
       }
