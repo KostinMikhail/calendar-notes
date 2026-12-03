@@ -34,6 +34,24 @@ String cleanPlainText(String text) => text
     .replaceAll('\r', '\n')
     .replaceAll(_objectReplacement, '');
 
+/// Вставка текста из события браузера с очисткой и сохранением стилей
+/// при копировании внутри Quill.
+void pasteNotePlainText(QuillController controller, String text) {
+  final plain = cleanPlainText(text);
+  if (plain.isEmpty || controller.readOnly || !controller.selection.isValid) {
+    return;
+  }
+  final sel = controller.selection;
+  final matchesCopy = plain == controller.pastePlainText &&
+      controller.pasteDelta.isNotEmpty;
+  controller.replaceText(
+    sel.start,
+    sel.end - sel.start,
+    matchesCopy ? controller.pasteDelta : plain,
+    TextSelection.collapsed(offset: sel.start + plain.length),
+  );
+}
+
 // ------------------------------------------------------------
 //  Разбор документа
 // ------------------------------------------------------------

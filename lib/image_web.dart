@@ -37,7 +37,10 @@ external _Document get _document;
 
 extension type _Document(JSObject _) implements JSObject {
   external JSObject createElement(String tag);
-  external void addEventListener(String type, JSFunction listener);
+  external void addEventListener(String type, JSFunction listener,
+      [bool? useCapture]);
+  external void removeEventListener(
+      String type, JSFunction listener, bool useCapture);
 }
 
 extension type _Canvas(JSObject _) implements JSObject {
@@ -54,16 +57,10 @@ extension type _Context2D(JSObject _) implements JSObject {
   external void drawImage(JSObject image, num x, num y, num w, num h);
 }
 
-@JS('navigator.clipboard')
-external _Clipboard? get _clipboard;
-
-extension type _Clipboard(JSObject _) implements JSObject {
-  external JSPromise<JSArray<_ClipboardItem>> read();
-}
-
-extension type _ClipboardItem(JSObject _) implements JSObject {
-  external JSArray<JSString> get types;
-  external JSPromise<_Blob> getType(String type);
+extension type _PasteEvent(JSObject _) implements JSObject {
+  external _DataTransfer? get clipboardData;
+  external void preventDefault();
+  external void stopImmediatePropagation();
 }
 
 extension type _DragEvent(JSObject _) implements JSObject {
@@ -74,12 +71,28 @@ extension type _DragEvent(JSObject _) implements JSObject {
 extension type _DataTransfer(JSObject _) implements JSObject {
   external JSObject get types;
   external _FileList get files;
+  external _ClipboardItems get items;
+  external String getData(String type);
   external set dropEffect(String v);
 }
 
 extension type _FileList(JSObject _) implements JSObject {
   external int get length;
   external _Blob? item(int i);
+}
+
+extension type _ClipboardItems(JSObject _) implements JSObject {
+  external int get length;
+  _ClipboardItem? item(int index) {
+    final item = getProperty<JSObject?>(index.toJS);
+    return item == null ? null : _ClipboardItem(item);
+  }
+}
+
+extension type _ClipboardItem(JSObject _) implements JSObject {
+  external String get kind;
+  external String get type;
+  external _Blob? getAsFile();
 }
 
 Future<Uint8List> _bytesOf(_Blob b) async =>
@@ -167,24 +180,60 @@ Future<EncodedImage?> compressImage(Uint8List bytes, String mime) async {
 
 // ---------- буфер обмена ----------
 
-/// Картинка из буфера обмена (снимок экрана, «Копировать картинку»).
-/// null — картинки нет или браузер не дал прочитать буфер.
-Future<(Uint8List, String)?> readClipboardImage() async {
-  try {
-    final cb = _clipboard;
-    if (cb == null) return null;
-    final items = (await cb.read().toDart).toDart;
-    for (final item in items) {
-      for (final t in item.types.toDart) {
-        final type = t.toDart;
-        if (!type.startsWith('image/')) continue;
-        final blob = await item.getType(type).toDart;
-        return (await _bytesOf(blob), type);
-      }
+/// Читаем данные самого события paste, без разрешения navigator.clipboard.
+void listenNotePaste(bool Function()? isActive,
+    void Function(Future<(Uint8List, String)> reader)? onImage,
+    void Function(String text, bool hasHtml)? onText) {
+  final previous = _pasteListener;
+  if (previous != null) {
+    _document.removeEventListener('paste', previous, true);
+    _pasteListener = null;
+  }
+  if (isActive == null || onImage == null || onText == null) return;
+
+  final listener = ((JSObject e) {
+    if (!isActive()) return;
+    final event = _PasteEvent(e);
+    final data = event.clipboardData;
+    if (data == null) return;
+    final image = _firstImage(data);
+    final text = image == null ? data.getData('text/plain') : '';
+    final hasHtml = image == null && data.getData('text/html').isNotEmpty;
+    if (image == null && text.isEmpty && !hasHtml) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (image != null) {
+      onImage(_readPastedImage(image));
+    } else {
+      onText(text, hasHtml);
     }
-  } catch (_) {}
+  }).toJS;
+  _pasteListener = listener;
+  _document.addEventListener('paste', listener, true);
+}
+
+JSFunction? _pasteListener;
+
+_Blob? _firstImage(_DataTransfer data) {
+  final files = data.files;
+  for (var i = 0; i < files.length; i++) {
+    final file = files.item(i);
+    if (file != null && file.type.startsWith('image/')) return file;
+  }
+  final items = data.items;
+  for (var i = 0; i < items.length; i++) {
+    final item = items.item(i);
+    if (item == null || item.kind != 'file' || !item.type.startsWith('image/')) {
+      continue;
+    }
+    final file = item.getAsFile();
+    if (file != null) return file;
+  }
   return null;
 }
+
+Future<(Uint8List, String)> _readPastedImage(_Blob image) async =>
+    (await _bytesOf(image), image.type);
 
 // ---------- перетаскивание ----------
 

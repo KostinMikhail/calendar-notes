@@ -6,7 +6,9 @@ import 'images.dart' show EncodedImage;
 
 Future<EncodedImage?> compressImage(Uint8List bytes, String mime) async => null;
 
-Future<(Uint8List, String)?> readClipboardImage() async => null;
+void listenNotePaste(bool Function()? isActive,
+    void Function(Future<(Uint8List, String)> reader)? onImage,
+    void Function(String text, bool hasHtml)? onText) {}
 
 void listenImageDrops(
     void Function(List<(Uint8List, String)> images, int otherFiles)? onDrop) {}

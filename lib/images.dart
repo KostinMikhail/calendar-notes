@@ -19,7 +19,9 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/quill_delta.dart';
 
+import 'editor_utils.dart' show blockEmbedInsertOps;
 import 'main.dart' show kCard, kDivider, kTextSecondary, kSurface, kAccent;
 import 'motion.dart' show showAppDialog;
 import 'offline.dart' show readDoc;
@@ -31,8 +33,11 @@ import 'image_web_stub.dart' if (dart.library.js_interop) 'image_web.dart'
 Future<EncodedImage?> compressNoteImage(Uint8List bytes, String mime) =>
     web.compressImage(bytes, mime);
 
-/// Картинка из буфера обмена (байты и тип) или null
-Future<(Uint8List, String)?> clipboardImage() => web.readClipboardImage();
+/// Обработка браузерной вставки, пока активен редактор заметки.
+void onNotePaste(bool Function()? isActive,
+        void Function(Future<(Uint8List, String)> reader)? onImage,
+        void Function(String text, bool hasHtml)? onText) =>
+    web.listenNotePaste(isActive, onImage, onText);
 
 /// Получатель файлов, брошенных на страницу (null — снять)
 void onImageDrops(
@@ -150,6 +155,30 @@ Map<String, dynamic> imageDocFields(EncodedImage img) => {
       'createdAt': FieldValue.serverTimestamp(),
     };
 
+/// Добавляет ссылку после загрузки, только если всё ещё открыта та же заметка.
+Future<bool> attachNoteImage({
+  required QuillController controller,
+  required Future<String> Function() upload,
+  required bool Function() isCurrent,
+}) async {
+  final doc = controller.document;
+  bool canInsert() =>
+      isCurrent() && !controller.readOnly && identical(doc, controller.document);
+  if (!canInsert()) return false;
+  final id = await upload();
+  if (!canInsert()) return false;
+
+  final sel = controller.selection;
+  final at = sel.isValid ? sel.start : doc.length - 1;
+  final ins = blockEmbedInsertOps(doc.toDelta().toJson(), at, imageEmbedOp(id));
+  controller.compose(
+      Delta.fromJson(ins.ops), controller.selection, ChangeSource.local);
+  controller.updateSelection(
+      TextSelection.collapsed(offset: ins.caret.clamp(0, doc.length - 1)),
+      ChangeSource.local);
+  return true;
+}
+
 /// Картинка из документа (поля проверяются; что-то не так — null)
 EncodedImage? imageFromDoc(Map<String, dynamic>? d) {
   if (d == null) return null;
@@ -231,18 +260,21 @@ class ImageStore implements ImageSource {
     }
   }
 
-  /// Записывает картинку и сразу возвращает её id (запись — в очереди
-  /// Firestore: без связи уйдёт позже). Картинка сразу видна в редакторе.
-  String save(EncodedImage img) {
+  /// Перетаскивание допускает очередь Firestore офлайн. Вставка из буфера
+  /// ждёт подтверждения, прежде чем сохранить ссылку в заметке.
+  Future<String> save(EncodedImage img, {required bool confirmUpload}) async {
     final col = collection();
     if (col == null) throw StateError('signed out');
     final problem = encodedImageProblem(img);
     if (problem != null) throw ArgumentError(problem);
     final id = newImageId();
+    final write = col.doc(id).set(imageDocFields(img));
+    if (confirmUpload) {
+      await write.timeout(const Duration(seconds: 30));
+    } else {
+      unawaited(write.catchError((Object e) => onLateError?.call(e)));
+    }
     _cache[id] = Future.value(LoadedImage(ImageLoadState.ok, img));
-    col.doc(id).set(imageDocFields(img)).catchError((Object e) {
-      onLateError?.call(e);
-    });
     return id;
   }
 
