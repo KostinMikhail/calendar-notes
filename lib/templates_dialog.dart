@@ -1,5 +1,9 @@
 part of 'main.dart';
 
+@visibleForTesting
+Widget debugTemplatesEditor(TemplateSettings settings, TemplateStore store) =>
+    _TemplatesDialog(initial: settings, store: store, onSaved: (_) {});
+
 /// Окно «Шаблоны»: тексты шаблонов по дням недели и особых блоков.
 /// Редактор — тот же, что у заметок (_EditorKit): панель, горячие клавиши,
 /// ссылки, разделители.
