@@ -70,13 +70,20 @@ def find(phrase, match):
     keys("key", "Escape")
     return where
 
-def check_trailing_spaces(tab, x, y):
+def check_trailing_spaces(tab):
     # Blink reports the bounds of the glyphs actually laid out in the SVG,
     # including any scale applied by textLength. Ignore whitespace and caret.
     def bounds(expected, prefix):
         measure = """(expected, prefix) => {
-            const line = Array.from(document.querySelectorAll('svg text'))
-                .find(node => node.textContent === expected);
+            function* paragraphs(root) {
+                yield* root.querySelectorAll('svg text');
+                for (const el of root.querySelectorAll('*')) {
+                    if (el.shadowRoot) yield* paragraphs(el.shadowRoot);
+                }
+            }
+            const lines = Array.from(paragraphs(document));
+            if (!expected) return lines.map(line => line.textContent);
+            const line = lines.find(node => node.textContent === expected);
             if (!line) return null;
             const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
             const range = document.createRange();
@@ -98,11 +105,11 @@ def check_trailing_spaces(tab, x, y):
         assert "exceptionDetails" not in result, result
         return result["result"].get("value")
 
-    keys("mousemove", str(x), str(y), "click", "1")
-    for phrase in ("W", "Several words"):
-        keys("key", "ctrl+a")
-        keys("type", "--clearmodifiers", phrase)
-        before = until(lambda: bounds(phrase, phrase), f"Missing initial {phrase!r}")
+    for phrase in ("W", "Several glyphs"):
+        before = until(lambda: bounds(phrase, phrase),
+                       f"Missing fixture line {phrase!r}: {bounds('', '')}")
+        x, y = find(phrase, True)
+        keys("mousemove", str(x), str(y), "click", "1", "key", "End")
         keys("key", "--repeat", "64", "--delay", "12", "space")
         padded = phrase + " " * 64
         for suffix in ("", "X"):
@@ -145,7 +152,7 @@ def main(directory):
                               and t["url"] == args[-1])
             with contextlib.closing(websocket.create_connection(
                     target["webSocketDebuggerUrl"], suppress_origin=True)) as tab:
-                check_trailing_spaces(tab, x, y)
+                check_trailing_spaces(tab)
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
         except Exception:
             screen().save("/tmp/native-find-failure.png")

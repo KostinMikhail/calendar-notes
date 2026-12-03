@@ -13,7 +13,7 @@ void main() {
         'insert': 'native',
         'attributes': {'bold': true},
       },
-      {'insert': ' phrase\n'},
+      {'insert': ' phrase\nW\nSeveral glyphs\n'},
     ]);
   final scroll = ScrollController();
   runApp(
