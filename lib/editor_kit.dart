@@ -43,16 +43,6 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         !keyboard.isAltPressed;
   }
 
-  bool _isBrowserShortcut(KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    return kIsWeb &&
-        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
-        !keyboard.isAltPressed &&
-        (keyboard.isShiftPressed
-            ? event.logicalKey == LogicalKeyboardKey.keyC
-            : event.logicalKey == LogicalKeyboardKey.keyF);
-  }
-
   // ---------- горячие клавиши ----------
 
   /// Глобальный перехват: срабатывает раньше, чем сам редактор,
@@ -268,7 +258,7 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         // её редактору, и Tab дал бы второй отступ)
         // ignore: experimental_member_use
         onKeyPressed: (event, node) {
-          if (_isBrowserShortcut(event) || _isBrowserPasteKey(event)) {
+          if (isEditorBrowserShortcut(event) || _isBrowserPasteKey(event)) {
             return KeyEventResult.skipRemainingHandlers;
           }
           if (event.logicalKey == LogicalKeyboardKey.tab && !_ec.readOnly) {
@@ -450,7 +440,8 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         }
       }
     }
-    return defaultSpanBuilder(context, node, offset, text, s, recognizer);
+    final span = defaultSpanBuilder(context, node, offset, text, s, recognizer);
+    return kIsWeb ? browserNoteSpan(context, span) : span;
   }
 
   /// Место под кнопки: у блока задач колонка шире, подпункты сдвинуты так
@@ -998,9 +989,11 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
           editorKey: _quillKey,
           scrollController: scroll,
           suppressed: _spellMenuOpen,
-          child: editor,
+          child: _browserInk(editor, scroll),
         ),
       );
+
+  Widget _browserInk(QuillEditor editor, ScrollController scroll) => editor;
 
   Widget _toolButton({
     required IconData icon,
