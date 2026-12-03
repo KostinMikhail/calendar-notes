@@ -43,6 +43,15 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         !keyboard.isAltPressed;
   }
 
+  bool _isBrowserFindKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    return kIsWeb &&
+        event.logicalKey == LogicalKeyboardKey.keyF &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed;
+  }
+
   // ---------- горячие клавиши ----------
 
   /// Глобальный перехват: срабатывает раньше, чем сам редактор,
@@ -258,7 +267,7 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         // её редактору, и Tab дал бы второй отступ)
         // ignore: experimental_member_use
         onKeyPressed: (event, node) {
-          if (_isBrowserPasteKey(event)) {
+          if (_isBrowserFindKey(event) || _isBrowserPasteKey(event)) {
             return KeyEventResult.skipRemainingHandlers;
           }
           if (event.logicalKey == LogicalKeyboardKey.tab && !_ec.readOnly) {
