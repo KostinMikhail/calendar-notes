@@ -31,6 +31,7 @@ import 'spell/spell_backend.dart';
 import 'spell/spell_engine.dart';
 import 'spell/spell_host.dart';
 import 'offline.dart';
+import 'note_text_stub.dart' if (dart.library.js_interop) 'note_text_web.dart';
 import 'search.dart' show findInText, kObjectReplacement;
 import 'search_dialog.dart';
 import 'tasks.dart';
@@ -3035,6 +3036,16 @@ class _CalendarPageState extends State<CalendarPage>
 
   @override
   bool get _usesBrowserNotePaste => kIsWeb;
+
+  @override
+  Widget _browserInk(QuillEditor editor, ScrollController scroll) {
+    if (!kIsWeb) return editor;
+    return ValueListenableBuilder<bool>(
+      valueListenable: _noteHidden,
+      builder: (_, hidden, _) => browserNoteText(
+        editor, _controller, scroll, !hidden && _loadError.value == null),
+    );
+  }
 
   bool _insertingImages = false;
 

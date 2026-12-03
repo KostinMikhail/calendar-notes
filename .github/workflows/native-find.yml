@@ -1,0 +1,31 @@
+name: Desktop Chrome native Find
+on:
+  pull_request:
+    paths:
+      - 'lib/note_text*'
+      - 'lib/editor_kit.dart'
+      - 'lib/editor_utils.dart'
+      - 'test/browser/note_find_fixture.dart'
+      - 'test/browser/native_find_desktop.py'
+      - '.github/workflows/native-find.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chrome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/note_find_fixture.dart
+      - run: sudo apt-get update -qq && sudo apt-get install -y xdotool python3-pil tesseract-ocr xvfb
+      - run: xvfb-run -a -s '-screen 0 1280x800x24' /usr/bin/python3 test/browser/native_find_desktop.py build/web

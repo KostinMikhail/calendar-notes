@@ -1,5 +1,6 @@
 // Мелкие функции редактора без Flutter-виджетов: проверяются тестами.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show Document;
 
@@ -245,4 +246,15 @@ Uri? safeLinkUri(String url) {
     return null;
   }
   return uri;
+}
+
+/// Shortcuts Quill must pass back to the browser.
+bool isEditorBrowserShortcut(KeyEvent event) {
+  final keyboard = HardwareKeyboard.instance;
+  return kIsWeb &&
+      (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+      !keyboard.isAltPressed &&
+      (keyboard.isShiftPressed
+          ? event.logicalKey == LogicalKeyboardKey.keyC
+          : event.logicalKey == LogicalKeyboardKey.keyF);
 }
