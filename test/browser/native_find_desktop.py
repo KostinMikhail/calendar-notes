@@ -4,6 +4,7 @@ import http.server
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import time
 
 from PIL import ImageGrab, ImageOps
 from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
 
 def keys(*args):
     subprocess.run(["xdotool", *args], check=True)
@@ -108,7 +110,7 @@ def check_trailing_spaces(driver, x, y):
 
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory() as profile:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         args = [os.environ.get("CHROME_BIN", "google-chrome"), "--no-first-run",
                 "--no-default-browser-check", "--disable-search-engine-choice-screen",
@@ -132,9 +134,13 @@ def main(directory):
             with open(os.path.join(profile, "DevToolsActivePort")) as active_port:
                 options = webdriver.ChromeOptions()
                 options.debugger_address = "127.0.0.1:" + active_port.readline().strip()
-            driver = webdriver.Chrome(options=options)
+            driver = webdriver.Chrome(service=Service(shutil.which("chromedriver")), options=options)
             try:
                 check_trailing_spaces(driver, x, y)
+            except AssertionError:
+                print("Rendered fixture text:", driver.execute_script(
+                    "return [...document.querySelectorAll('svg text')].map(n => n.textContent)"))
+                raise
             finally:
                 driver.service.stop()
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
