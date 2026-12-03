@@ -11,6 +11,7 @@ import threading
 import time
 
 from PIL import ImageGrab, ImageOps
+from selenium import webdriver
 
 def keys(*args):
     subprocess.run(["xdotool", *args], check=True)
@@ -66,33 +67,44 @@ def find(phrase, match):
     keys("key", "Escape")
     return where
 
-def check_trailing_spaces(x, y):
-    # Measure the actual painted letters, excluding the caret at Home.
-    left = x - 2
-    def ink():
-        area = screen().crop((left + 2, y - 12, left + 900, y + 14))
-        mask = ImageOps.grayscale(area).point(lambda v: 255 if v < 100 else 0)
-        return mask.getbbox()
+def check_trailing_spaces(driver, x, y):
+    # Blink reports the bounds of the glyphs actually laid out in the SVG,
+    # including any scale applied by textLength. Ignore whitespace and caret.
+    def bounds(expected, prefix):
+        return driver.execute_script("""
+            const line = Array.from(document.querySelectorAll('svg text'))
+                .find(node => node.textContent === arguments[0]);
+            if (!line) return null;
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            let node = walker.nextNode(), remaining = arguments[1].length;
+            range.setStart(node, 0);
+            while (node && remaining > node.length) {
+                remaining -= node.length;
+                node = walker.nextNode();
+            }
+            if (!node) return null;
+            range.setEnd(node, remaining);
+            const rect = range.getBoundingClientRect();
+            return [rect.width, rect.height];
+        """, expected, prefix)
 
+    keys("mousemove", str(x), str(y), "click", "1")
     for phrase in ("W", "Several words"):
-        keys("mousemove", str(x), str(y), "click", "1", "key", "ctrl+a")
+        keys("key", "ctrl+a")
         keys("type", "--clearmodifiers", phrase)
-        keys("key", "Home")
-        until(lambda: ink() is not None, "No note text to measure")
-        time.sleep(0.3)
-        before = ink()
-        keys("key", "End")
+        before = until(lambda: bounds(phrase, phrase), f"Missing initial {phrase!r}")
         keys("key", "--repeat", "64", "--delay", "12", "space")
-        keys("type", "X")
-        until(lambda: ink() and ink()[2] > before[2] + 100,
-              "Trailing spaces did not move the following letter")
-        keys("key", "BackSpace", "Home")
-        time.sleep(0.4)
-        after = ink()
-        assert after and max(abs(a - b) for a, b in zip(before, after)) <= 2, (
-            f"{phrase!r}: ink bounds changed from {before} to {after} after 64 spaces"
-        )
-        print(f"{phrase!r}: ink bounds {before} -> {after} after 64 spaces")
+        padded = phrase + " " * 64
+        for suffix in ("", "X"):
+            if suffix:
+                keys("type", suffix)
+            after = until(lambda: bounds(padded + suffix, phrase),
+                          "The editor did not preserve the typed text and spaces")
+            assert max(abs(a - b) for a, b in zip(before, after)) <= 1, (
+                f"{phrase!r}: glyph dimensions changed from {before} to {after}"
+            )
+            print(f"{phrase!r} followed by 64 spaces and {suffix!r}: {before} -> {after}")
 
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
@@ -101,7 +113,7 @@ def main(directory):
         args = [os.environ.get("CHROME_BIN", "google-chrome"), "--no-first-run",
                 "--no-default-browser-check", "--disable-search-engine-choice-screen",
                 "--disable-gpu", "--disable-dev-shm-usage", "--lang=en-US",
-                "--window-position=0,0", "--window-size=1280,800", f"--user-data-dir={profile}",
+                "--window-position=0,0", "--window-size=1280,800", f"--user-data-dir={profile}", "--remote-debugging-port=0",
                 f"http://127.0.0.1:{server.server_port}/"]
         proc = subprocess.Popen(args)
         try:
@@ -117,7 +129,14 @@ def main(directory):
             keys("type", "--clearmodifiers", " revised")
             find("phrase revised", True)
             find("absent phrase zzz", False)
-            check_trailing_spaces(x, y)
+            with open(os.path.join(profile, "DevToolsActivePort")) as active_port:
+                options = webdriver.ChromeOptions()
+                options.debugger_address = "127.0.0.1:" + active_port.readline().strip()
+            driver = webdriver.Chrome(options=options)
+            try:
+                check_trailing_spaces(driver, x, y)
+            finally:
+                driver.service.stop()
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
         except Exception:
             screen().save("/tmp/native-find-failure.png")
