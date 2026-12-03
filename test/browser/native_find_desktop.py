@@ -1,7 +1,9 @@
 """Run under X11 with desktop Chrome, xdotool, Pillow and Tesseract installed."""
+import contextlib
 import functools
 import http.server
 import io
+import json
 import os
 import re
 import subprocess
@@ -9,8 +11,10 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 
 from PIL import ImageGrab, ImageOps
+import websocket
 
 def keys(*args):
     subprocess.run(["xdotool", *args], check=True)
@@ -66,14 +70,66 @@ def find(phrase, match):
     keys("key", "Escape")
     return where
 
+def check_trailing_spaces(tab):
+    # Blink reports the bounds of the glyphs actually laid out in the SVG,
+    # including any scale applied by textLength. Ignore whitespace and caret.
+    def bounds(expected, prefix):
+        measure = """(expected, prefix) => {
+            function* paragraphs(root) {
+                yield* root.querySelectorAll('svg text');
+                for (const el of root.querySelectorAll('*')) {
+                    if (el.shadowRoot) yield* paragraphs(el.shadowRoot);
+                }
+            }
+            const lines = Array.from(paragraphs(document));
+            if (!expected) return lines.map(line => line.textContent);
+            const line = lines.find(node => node.textContent === expected);
+            if (!line) return null;
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            let node = walker.nextNode(), remaining = prefix.length;
+            range.setStart(node, 0);
+            while (node && remaining > node.length) {
+                remaining -= node.length;
+                node = walker.nextNode();
+            }
+            if (!node) return null;
+            range.setEnd(node, remaining);
+            const rect = range.getBoundingClientRect();
+            return [rect.width, rect.height];
+        }"""
+        expression = f"({measure})({json.dumps(expected)}, {json.dumps(prefix)})"
+        tab.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                             "params": {"expression": expression, "returnByValue": True}}))
+        result = json.loads(tab.recv())["result"]
+        assert "exceptionDetails" not in result, result
+        return result["result"].get("value")
+
+    for phrase in ("W", "Several glyphs"):
+        before = until(lambda: bounds(phrase, phrase),
+                       f"Missing fixture line {phrase!r}: {bounds('', '')}")
+        x, y = find(phrase, True)
+        keys("mousemove", str(x), str(y), "click", "1", "key", "End")
+        keys("key", "--repeat", "64", "--delay", "12", "space")
+        padded = phrase + " " * 64
+        for suffix in ("", "X"):
+            if suffix:
+                keys("type", suffix)
+            after = until(lambda: bounds(padded + suffix, phrase),
+                          "The editor did not preserve the typed text and spaces")
+            assert max(abs(a - b) for a, b in zip(before, after)) <= 1, (
+                f"{phrase!r}: glyph dimensions changed from {before} to {after}"
+            )
+            print(f"{phrase!r} followed by 64 spaces and {suffix!r}: {before} -> {after}")
+
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory() as profile:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         args = [os.environ.get("CHROME_BIN", "google-chrome"), "--no-first-run",
                 "--no-default-browser-check", "--disable-search-engine-choice-screen",
                 "--disable-gpu", "--disable-dev-shm-usage", "--lang=en-US",
-                "--window-position=0,0", "--window-size=1280,800", f"--user-data-dir={profile}",
+                "--window-position=0,0", "--window-size=1280,800", f"--user-data-dir={profile}", "--remote-debugging-port=0",
                 f"http://127.0.0.1:{server.server_port}/"]
         proc = subprocess.Popen(args)
         try:
@@ -89,6 +145,14 @@ def main(directory):
             keys("type", "--clearmodifiers", " revised")
             find("phrase revised", True)
             find("absent phrase zzz", False)
+            with open(os.path.join(profile, "DevToolsActivePort")) as active_port:
+                port = active_port.readline().strip()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list") as response:
+                target = next(t for t in json.load(response) if t["type"] == "page"
+                              and t["url"] == args[-1])
+            with contextlib.closing(websocket.create_connection(
+                    target["webSocketDebuggerUrl"], suppress_origin=True)) as tab:
+                check_trailing_spaces(tab)
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
         except Exception:
             screen().save("/tmp/native-find-failure.png")
