@@ -1,19 +1,20 @@
 """Run under X11 with desktop Chrome, xdotool, Pillow and Tesseract installed."""
+import contextlib
 import functools
 import http.server
 import io
+import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.request
 
 from PIL import ImageGrab, ImageOps
-from selenium import webdriver
-from selenium.webdriver.chrome.service import Service
+import websocket
 
 def keys(*args):
     subprocess.run(["xdotool", *args], check=True)
@@ -69,17 +70,17 @@ def find(phrase, match):
     keys("key", "Escape")
     return where
 
-def check_trailing_spaces(driver, x, y):
+def check_trailing_spaces(tab, x, y):
     # Blink reports the bounds of the glyphs actually laid out in the SVG,
     # including any scale applied by textLength. Ignore whitespace and caret.
     def bounds(expected, prefix):
-        return driver.execute_script("""
+        measure = """(expected, prefix) => {
             const line = Array.from(document.querySelectorAll('svg text'))
-                .find(node => node.textContent === arguments[0]);
+                .find(node => node.textContent === expected);
             if (!line) return null;
             const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
             const range = document.createRange();
-            let node = walker.nextNode(), remaining = arguments[1].length;
+            let node = walker.nextNode(), remaining = prefix.length;
             range.setStart(node, 0);
             while (node && remaining > node.length) {
                 remaining -= node.length;
@@ -89,7 +90,13 @@ def check_trailing_spaces(driver, x, y):
             range.setEnd(node, remaining);
             const rect = range.getBoundingClientRect();
             return [rect.width, rect.height];
-        """, expected, prefix)
+        }"""
+        expression = f"({measure})({json.dumps(expected)}, {json.dumps(prefix)})"
+        tab.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                             "params": {"expression": expression, "returnByValue": True}}))
+        result = json.loads(tab.recv())["result"]
+        assert "exceptionDetails" not in result, result
+        return result["result"].get("value")
 
     keys("mousemove", str(x), str(y), "click", "1")
     for phrase in ("W", "Several words"):
@@ -132,17 +139,13 @@ def main(directory):
             find("phrase revised", True)
             find("absent phrase zzz", False)
             with open(os.path.join(profile, "DevToolsActivePort")) as active_port:
-                options = webdriver.ChromeOptions()
-                options.debugger_address = "127.0.0.1:" + active_port.readline().strip()
-            driver = webdriver.Chrome(service=Service(shutil.which("chromedriver")), options=options)
-            try:
-                check_trailing_spaces(driver, x, y)
-            except AssertionError:
-                print("Rendered fixture text:", driver.execute_script(
-                    "return [...document.querySelectorAll('svg text')].map(n => n.textContent)"))
-                raise
-            finally:
-                driver.service.stop()
+                port = active_port.readline().strip()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list") as response:
+                target = next(t for t in json.load(response) if t["type"] == "page"
+                              and t["url"] == args[-1])
+            with contextlib.closing(websocket.create_connection(
+                    target["webSocketDebuggerUrl"], suppress_origin=True)) as tab:
+                check_trailing_spaces(tab, x, y)
             print("Native Ctrl+F: reading and editing both 1/1 with highlight, absent 0/0.")
         except Exception:
             screen().save("/tmp/native-find-failure.png")
