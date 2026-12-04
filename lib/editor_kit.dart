@@ -1075,6 +1075,19 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
           spacing: 2,
           runSpacing: 2,
           children: [
+            IconButton(
+              tooltip: 'Вернуть отменённое действие',
+              icon: const Icon(Icons.redo, semanticLabel: 'Вернуть отменённое действие'),
+              iconSize: 19,
+              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+              onPressed: !_ec.readOnly && _ec.hasRedo
+                  ? () {
+                      if (_ec.readOnly || !_ec.hasRedo) return;
+                      _ec.redo();
+                      _ef.requestFocus();
+                    }
+                  : null,
+            ),
             _toolButton(
               icon: Icons.format_bold,
               tooltip: 'Жирный (Ctrl+B)',
