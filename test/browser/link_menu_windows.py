@@ -52,6 +52,7 @@ def main(directory):
         calendar.bring_to_front()
         calendar.wait_for_function("window.linkHitPoints && Object.keys(linkHitPoints()).length === 2")
         positions = calendar.evaluate("['first','second'].map(n => linkHitPoints()['Open the '+n+' destination'])")
+        chrome_window = user.GetForegroundWindow()
         for pos, name, middle in zip(positions, ["first", "second"], [True, False]):
             click(*pos)
             anchor = calendar.get_by_role("link", name="Открыть", include_hidden=True)
@@ -63,12 +64,22 @@ def main(directory):
                 click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, middle)
             destination = new_tab.value
             destination.wait_for_url(expected)
-            active, background = (calendar, destination) if middle else (destination, calendar)
-            active.wait_for_function("document.visibilityState === 'visible' && document.hasFocus()")
-            background.wait_for_function("document.visibilityState === 'hidden'")
+            # Inspect the title of the actual foreground Chrome window.
+            # Playwright can emulate page focus for attached debugging targets.
+            active = calendar if middle else destination
+            title = active.title()
+            assert title
+            deadline = time.monotonic() + 10
+            while True:
+                caption = ctypes.create_unicode_buffer(512)
+                user.GetWindowTextW(user.GetForegroundWindow(), caption, len(caption))
+                if user.GetForegroundWindow() == chrome_window and caption.value.startswith(title):
+                    break
+                assert time.monotonic() < deadline, (caption.value, title)
+                time.sleep(0.05)
             anchor.wait_for(state="detached")
             assert len(context.pages) == 2 and calendar.url == base
-            print(f"{name}: one new tab at {destination.url}, active tab {active.url}", flush=True)
+            print(f"{name}: one new tab at {destination.url}, foreground: {caption.value}", flush=True)
             destination.close()
         browser.close()
 
