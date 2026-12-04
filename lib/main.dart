@@ -17,6 +17,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'backup.dart';
+import 'open_link_stub.dart' if (dart.library.js_interop) 'open_link_web.dart';
 import 'dividers.dart';
 import 'firebase_options.dart';
 import 'format_menu.dart';

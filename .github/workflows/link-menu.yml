@@ -1,0 +1,30 @@
+name: Hyperlink menu in Windows Chrome
+on:
+  pull_request:
+    paths:
+      - 'lib/open_link*.dart'
+      - 'lib/editor_kit.dart'
+      - 'test/browser/link_menu*'
+      - '.github/workflows/link-menu.yml'
+permissions:
+  contents: read
+jobs:
+  windows-chrome:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
+      - run: |
+          Set-Content build/web/first.html '<title>First destination</title>'
+          Set-Content build/web/second.html '<title>Second destination</title>'
+          python -m pip install playwright
+          python test/browser/link_menu_windows.py build/web

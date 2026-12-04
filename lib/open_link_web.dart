@@ -1,0 +1,35 @@
+import 'dart:async';
+import 'dart:js_interop';
+
+import 'package:flutter/widgets.dart';
+import 'package:web/web.dart' as web;
+
+// The popup row keeps its Flutter label, keyboard activation and focus order.
+// Only pointer activation goes through the anchor and Chrome's default action.
+Widget browserOpenLink(Uri uri, VoidCallback dismiss) =>
+    HtmlElementView.fromTagName(
+      tagName: 'a',
+      onElementCreated: (element) {
+        final link = element as web.HTMLAnchorElement;
+        link
+          ..href = uri.toString()
+          ..target = '_blank'
+          ..rel = 'noopener noreferrer'
+          ..tabIndex = -1
+          ..setAttribute('aria-label', 'Открыть')
+          ..style.cssText = 'display:block;width:100%;height:100%;cursor:pointer';
+        final stop = ((web.Event event) => event.stopPropagation()).toJS;
+        for (final type in ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+          link.addEventListener(type, stop);
+        }
+        final activate = ((web.MouseEvent event) {
+          event.stopPropagation();
+          if (event.button == 0 || event.button == 1) {
+            // Let the browser navigate before removing its link from the DOM.
+            Timer.run(dismiss);
+          }
+        }).toJS;
+        link.addEventListener('click', activate);
+        link.addEventListener('auxclick', activate);
+      },
+    );
