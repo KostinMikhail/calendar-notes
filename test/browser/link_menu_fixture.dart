@@ -42,6 +42,7 @@ void main() {
     ],
   ]);
   runApp(MaterialApp(
+    title: "Calendar link menu fixture",
     localizationsDelegates: const [FlutterQuillLocalizations.delegate],
     home: Scaffold(body: debugTemplatesEditor(
       TemplateSettings(weekdays: {for (var day = 1; day <= 7; day++) day: doc}),
