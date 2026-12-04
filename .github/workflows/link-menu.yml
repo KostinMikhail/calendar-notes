@@ -26,5 +26,5 @@ jobs:
       - run: |
           Set-Content build/web/first.html '<title>First destination</title>'
           Set-Content build/web/second.html '<title>Second destination</title>'
-          python -m pip install Pillow playwright
+          python -m pip install playwright
           python test/browser/link_menu_windows.py build/web

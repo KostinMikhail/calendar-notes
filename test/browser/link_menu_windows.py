@@ -3,13 +3,11 @@ import ctypes
 from ctypes import wintypes
 import functools
 import http.server
-import io
 from pathlib import Path
 import sys
 import threading
 import time
 
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 user = ctypes.windll.user32
@@ -40,25 +38,6 @@ def click(x, y, middle=False):
     user.mouse_event(0x40 if middle else 4, 0, 0, 0, 0)
 
 
-def link_positions(page):
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        image = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
-        # The production link style has a solid blue underline on each line.
-        rows = {}
-        for y in range(image.height):
-            line = image.crop((0, y, image.width, y + 1))
-            xs = [x for x, (r, g, b) in enumerate(line.getdata())
-                  if abs(r - 90) < 4 and abs(g - 176) < 4 and b > 250]
-            if len(xs) > 65:
-                rows[y] = (min(xs) + 20, y - 3)
-        starts = [p for y, p in rows.items() if y - 1 not in rows]
-        if len(starts) == 2:
-            return starts
-        time.sleep(0.3)
-    raise AssertionError("Two rendered hyperlink underlines did not appear")
-
-
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
@@ -68,9 +47,11 @@ def main(directory):
         context = browser.new_context(no_viewport=True)
         calendar = context.new_page()
         base = f"http://127.0.0.1:{server.server_port}/"
+        calendar.on("pageerror", lambda error: print(error, flush=True))
         calendar.goto(base)
         calendar.bring_to_front()
-        positions = link_positions(calendar)
+        calendar.wait_for_function("window.linkHitPoints && Object.keys(linkHitPoints()).length === 2")
+        positions = calendar.evaluate("['first','second'].map(n => linkHitPoints()['Open the '+n+' destination'])")
         for pos, name, middle in zip(positions, ["first", "second"], [True, False]):
             click(*pos)
             anchor = calendar.get_by_role("link", name="Открыть", include_hidden=True)
