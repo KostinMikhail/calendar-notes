@@ -763,19 +763,36 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
     final p = overlay.globalToLocal(globalPos);
 
     PopupMenuItem<String> item(String value, IconData icon, String title,
-            {VoidCallback? onTap}) =>
-        PopupMenuItem<String>(
-          value: value,
-          height: 40,
-          onTap: onTap,
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: kTextSecondary),
-              const SizedBox(width: 10),
-              Text(title, style: TextStyle(color: kTextPrimary)),
-            ],
-          ),
-        );
+            {VoidCallback? onTap, Uri? nativeUrl}) {
+      final row = Row(
+        children: [
+          Icon(icon, size: 18, color: kTextSecondary),
+          const SizedBox(width: 10),
+          Text(title, style: TextStyle(color: kTextPrimary)),
+        ],
+      );
+      return PopupMenuItem<String>(
+        value: value,
+        height: 40,
+        onTap: onTap,
+        padding: nativeUrl == null ? null : EdgeInsets.zero,
+        child: nativeUrl == null ? row : Builder(builder: (itemContext) {
+          return Stack(children: [
+            Container(
+              alignment: AlignmentDirectional.centerStart,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              constraints: const BoxConstraints(minHeight: 40),
+              child: row,
+            ),
+            Positioned.fill(child: browserOpenLink(nativeUrl, () {
+              if (itemContext.mounted && ModalRoute.of(itemContext)?.isCurrent == true) {
+                Navigator.pop(itemContext, value);
+              }
+            })),
+          ]);
+        }),
+      );
+    }
 
     final choice = await showMenu<String>(
       context: context,
@@ -792,7 +809,8 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         _CopyUrlEntry(url),
         // открываем прямо в обработчике клика, пока браузер считает это
         // действием пользователя
-        item('open', Icons.open_in_new, 'Открыть', onTap: () => _openUrl(url)),
+        item('open', Icons.open_in_new, 'Открыть', onTap: () => _openUrl(url),
+            nativeUrl: kIsWeb ? safeLinkUri(url) : null),
         item('edit', Icons.edit_outlined, 'Изменить'),
         item('remove', Icons.link_off, 'Убрать ссылку'),
       ],
