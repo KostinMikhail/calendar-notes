@@ -86,6 +86,14 @@ def main(directory):
             assert anchor.get_attribute("href") == expected
             calendar.wait_for_function("linkHitPoints()['Открыть']")
             target = calendar.evaluate("linkHitPoints()['Открыть']")
+            # Reproduce the real overlap. A short note can pass even when
+            # the editor intercepts every click inside its textarea.
+            assert anchor.evaluate("""(a, [x, y]) => {
+                const field = document.querySelector('flt-text-editing-host textarea');
+                const r = field?.getBoundingClientRect();
+                return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom
+                    && document.elementFromPoint(x, y) === a;
+            }""", target), "The overlapping editor must yield the Open row to its anchor"
             with context.expect_page() as new_tab:
                 click(calendar, *target, middle=middle, drift=6 if name == "second" and not middle else 0)
             destination = new_tab.value

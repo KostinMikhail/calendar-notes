@@ -69,6 +69,7 @@ Future<void> main() async {
     WidgetsBinding.instance.rootElement?.findRenderObject()?.visitChildren(visit);
     return points.jsify();
   }).toJS;
+  final body = List.filled(20, 'A long note line under the hyperlink popup.').join('\n');
   final doc = jsonEncode([
     for (final name in ['first', 'second']) ...[
       {
@@ -77,7 +78,7 @@ Future<void> main() async {
       },
       {'insert': '\n'},
     ],
-    {'insert': 'Draft\n'},
+    {'insert': 'Draft\n$body\n'},
   ]);
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
@@ -87,7 +88,7 @@ Future<void> main() async {
   await FirebaseFirestore.instance.collection('users').doc(user.uid)
       .collection('notes').doc(day).set({
     'delta': doc,
-    'text': 'Open the first destination\nOpen the second destination\nDraft\n',
+    'text': 'Open the first destination\nOpen the second destination\nDraft\n$body\n',
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });
