@@ -16,15 +16,25 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Ensure the Flutter installer can unpack the SDK
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.44.9'
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test --no-pub
+      - run: flutter build web --release --no-pub
       - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
       - run: |
           Set-Content build/web/first.html '<title>First destination</title>'
           Set-Content build/web/second.html '<title>Second destination</title>'
           python -m pip install playwright
-          python test/browser/link_menu_windows.py build/web
+          npx --yes firebase-tools emulators:exec --only auth,firestore --project note-caledar "python test/browser/link_menu_windows.py build/web"

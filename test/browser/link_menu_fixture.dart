@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:js_interop';
 
-import 'package:calendar_notes/main.dart' show debugTemplatesEditor;
-import 'package:calendar_notes/templates.dart';
+import 'package:calendar_notes/firebase_options.dart';
+import 'package:calendar_notes/main.dart' show CalendarPage;
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -11,13 +15,46 @@ import 'package:flutter_quill/flutter_quill.dart';
 @JS('linkHitPoints')
 external set _hitPoints(JSFunction callback);
 
-void main() {
+@JS('hitLinkText')
+external set _hitLinkText(JSFunction callback);
+
+@JS('linkDocument')
+external set _document(JSFunction callback);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  _hitLinkText = ((double x, double y) {
+    final result = HitTestResult();
+    final binding = WidgetsBinding.instance;
+    binding.hitTestInView(result, Offset(x, y),
+        binding.platformDispatcher.views.first.viewId);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is TextSpan && target.recognizer != null) return target.text;
+    }
+    return null;
+  }).toJS;
+  _document = (() {
+    String? delta;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is QuillEditor) {
+        delta = jsonEncode(widget.controller.document.toDelta().toJson());
+        return;
+      }
+      element.visitChildren(visit);
+    }
+    WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    return delta;
+  }).toJS;
   _hitPoints = (() {
     final points = <String, List<double>>{};
     void visit(RenderObject render) {
       if (render is RenderParagraph && render.hasSize) {
         final label = render.text.toPlainText();
-        if (label.startsWith('Open the ')) {
+        if (label.startsWith('Open the ') || label == 'Открыть' ||
+            label.startsWith('Draft') || label.startsWith('http://127.0.0.1:') ||
+            label == 'Изменить' || label == 'Убрать ссылку') {
           final boxes = render.getBoxesForSelection(
             const TextSelection(baseOffset: 1, extentOffset: 2),
           );
@@ -40,13 +77,23 @@ void main() {
       },
       {'insert': '\n'},
     ],
+    {'insert': 'Draft\n'},
   ]);
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+  FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8080);
+  final user = (await FirebaseAuth.instance.signInAnonymously()).user!;
+  final day = DateTime.now().toIso8601String().split('T').first;
+  await FirebaseFirestore.instance.collection('users').doc(user.uid)
+      .collection('notes').doc(day).set({
+    'delta': doc,
+    'text': 'Open the first destination\nOpen the second destination\nDraft\n',
+    'accent': '#FFD54A',
+    'updatedAt': FieldValue.serverTimestamp(),
+  });
   runApp(MaterialApp(
-    title: "Calendar link menu fixture",
+    title: 'Calendar link menu fixture',
     localizationsDelegates: const [FlutterQuillLocalizations.delegate],
-    home: Scaffold(body: debugTemplatesEditor(
-      TemplateSettings(weekdays: {for (var day = 1; day <= 7; day++) day: doc}),
-      FirestoreTemplateStore(() => null),
-    )),
+    home: CalendarPage(uid: user.uid),
   ));
 }
