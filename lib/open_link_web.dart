@@ -16,6 +16,7 @@ Widget browserOpenLink(Uri uri, VoidCallback dismiss) =>
           ..rel = 'noopener noreferrer'
           ..tabIndex = -1
           ..draggable = false
+          ..classList.add('calendar-menu-open-link')
           ..setAttribute('aria-label', 'Открыть')
           ..style.cssText = 'display:block;width:100%;height:100%;pointer-events:auto;cursor:pointer';
         final stop = ((web.Event event) => event.stopPropagation()).toJS;

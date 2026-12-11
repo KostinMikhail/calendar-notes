@@ -20,6 +20,15 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project.">
 
+  <style>
+    /* Quill's invisible textarea can cover the popup in a long note. Let
+       pointer events reach the menu while its native Open link is mounted. */
+    flutter-view:has(a.calendar-menu-open-link) > flt-text-editing-host,
+    flutter-view:has(a.calendar-menu-open-link) > flt-text-editing-host textarea {
+      pointer-events: none !important;
+    }
+  </style>
+
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
