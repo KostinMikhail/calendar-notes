@@ -46,6 +46,7 @@ def main(directory):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(channel="chrome", headless=False,
+                                     ignore_default_args=["--disable-popup-blocking"],
                                      args=["--start-maximized", "--force-device-scale-factor=1"])
         context = browser.new_context(no_viewport=True)
         calendar = context.new_page()
@@ -65,6 +66,12 @@ def main(directory):
         calendar.wait_for_function("linkDocument().includes('Draft still here')")
         original = calendar.evaluate("linkDocument()")
         def click_label(label):
+            # A closing popup can still own hit testing for a frame after
+            # its HTML has detached. Wait for the note span to be interactive.
+            calendar.wait_for_function("""label => {
+                const p = linkHitPoints()[label];
+                return p && hitLinkText(...p)?.includes(label);
+            }""", arg=label)
             point = calendar.evaluate("label => linkHitPoints()[label]", label)
             assert point, label
             print(f"Click {label!a} at {point}", flush=True)

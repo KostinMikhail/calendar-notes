@@ -6,6 +6,7 @@ import 'package:calendar_notes/main.dart' show CalendarPage;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -14,11 +15,25 @@ import 'package:flutter_quill/flutter_quill.dart';
 @JS('linkHitPoints')
 external set _hitPoints(JSFunction callback);
 
+@JS('hitLinkText')
+external set _hitLinkText(JSFunction callback);
+
 @JS('linkDocument')
 external set _document(JSFunction callback);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _hitLinkText = ((double x, double y) {
+    final result = HitTestResult();
+    final binding = WidgetsBinding.instance;
+    binding.hitTestInView(result, Offset(x, y),
+        binding.platformDispatcher.views.first.viewId);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is TextSpan && target.recognizer != null) return target.text;
+    }
+    return null;
+  }).toJS;
   _document = (() {
     String? delta;
     void visit(Element element) {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:flutter/widgets.dart';
@@ -32,8 +31,10 @@ Widget browserOpenLink(Uri uri, VoidCallback dismiss) =>
         final activate = ((web.MouseEvent event) {
           event.stopPropagation();
           if (event.button == 0 || event.button == 1) {
-            // Let the browser navigate before removing its link from the DOM.
-            Timer.run(dismiss);
+            // Start closing the Flutter route before Chrome backgrounds the tab.
+            // Flutter updates the view on the next frame. Neither click event
+            // is canceled, so the browser still follows the original anchor.
+            dismiss();
           }
         }).toJS;
         link.addEventListener('click', activate);
