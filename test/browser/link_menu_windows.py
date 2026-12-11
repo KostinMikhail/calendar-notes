@@ -15,26 +15,24 @@ user = ctypes.windll.user32
 user.SetProcessDPIAware()
 
 
-def click(x, y, middle=False):
+def click(page, x, y, middle=False):
+    # The renderer HWND can outlive a closed tab. Calibrate screen coordinates
+    # against a real mousemove in the current viewport at device scale 1.
     hwnd = user.GetForegroundWindow()
-    # Chrome's render-widget child starts at the viewport, below browser chrome.
-    origins = []
-    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    @callback
-    def visit(child, _):
-        name = ctypes.create_unicode_buffer(128)
-        user.GetClassNameW(child, name, len(name))
-        if name.value == "Chrome_RenderWidgetHostHWND" and user.IsWindowVisible(child):
-            point = wintypes.POINT()
-            user.ClientToScreen(child, ctypes.byref(point))
-            origins.append(point)
-        return True
-
-    user.EnumChildWindows(hwnd, visit, 0)
-    assert origins, "Chrome viewport is not in the foreground window"
-    origin = origins[0]
-    assert user.SetCursorPos(round(origin.x + x), round(origin.y + y))
+    rect = wintypes.RECT()
+    assert user.GetClientRect(hwnd, ctypes.byref(rect))
+    center = wintypes.POINT(rect.right // 2, rect.bottom // 2)
+    assert user.ClientToScreen(hwnd, ctypes.byref(center))
+    page.evaluate("""() => {
+        window.mouseOrigin = null;
+        addEventListener('mousemove', e => {
+            window.mouseOrigin = [e.screenX - e.clientX, e.screenY - e.clientY];
+        }, {once: true, capture: true});
+    }""")
+    assert user.SetCursorPos(center.x + 1, center.y)
+    assert user.SetCursorPos(center.x, center.y)
+    origin = page.wait_for_function("window.mouseOrigin").json_value()
+    assert user.SetCursorPos(round(origin[0] + x), round(origin[1] + y))
     user.mouse_event(0x20 if middle else 2, 0, 0, 0, 0)
     user.mouse_event(0x40 if middle else 4, 0, 0, 0, 0)
 
@@ -57,7 +55,7 @@ def main(directory):
         calendar.goto(base)
         calendar.bring_to_front()
         calendar.wait_for_function("window.linkHitPoints && linkHitPoints().Draft")
-        click(*calendar.evaluate("linkHitPoints().Draft"))
+        click(calendar, *calendar.evaluate("linkHitPoints().Draft"))
         calendar.keyboard.press("End")
         calendar.keyboard.type(" still here")
         calendar.wait_for_function("linkDocument().includes('Draft still here')")
@@ -66,7 +64,7 @@ def main(directory):
             point = calendar.evaluate("label => linkHitPoints()[label]", label)
             assert point, label
             print(f"Click {label!a} at {point}", flush=True)
-            click(*point)
+            click(calendar, *point)
 
         chrome_window = user.GetForegroundWindow()
         for name, middle in [("first", False), ("second", True), ("first", True), ("second", False)]:
@@ -78,7 +76,7 @@ def main(directory):
             calendar.wait_for_function("linkHitPoints()['Открыть']")
             target = calendar.evaluate("linkHitPoints()['Открыть']")
             with context.expect_page() as new_tab:
-                click(*target, middle=middle)
+                click(calendar, *target, middle=middle)
             destination = new_tab.value
             destination.wait_for_url(expected)
             # Inspect the title of the actual foreground Chrome window.
@@ -107,10 +105,10 @@ def main(directory):
         click_label("Open the first destination")
         anchor.wait_for(state="visible")
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base.rstrip("/"))
-        click(*calendar.evaluate("url => linkHitPoints()[url]", base + "first.html"))
+        click(calendar, *calendar.evaluate("url => linkHitPoints()[url]", base + "first.html"))
         calendar.wait_for_function("async url => await navigator.clipboard.readText() === url",
                                    arg=base + "first.html")
-        click(*calendar.evaluate("linkHitPoints()['Изменить']"))
+        click(calendar, *calendar.evaluate("linkHitPoints()['Изменить']"))
         field = calendar.locator("input:focus, textarea:focus")
         field.fill(base + "edited.html")
         field.press("Enter")
@@ -118,7 +116,7 @@ def main(directory):
         click_label("Open the first destination")
         anchor.wait_for(state="visible")
         assert anchor.get_attribute("href") == base + "edited.html"
-        click(*calendar.evaluate("linkHitPoints()['Убрать ссылку']"))
+        click(calendar, *calendar.evaluate("linkHitPoints()['Убрать ссылку']"))
         calendar.wait_for_function("!linkDocument().includes('edited.html')")
         document = json.loads(calendar.evaluate("linkDocument()"))
         assert "".join(op["insert"] for op in document) == "".join(
