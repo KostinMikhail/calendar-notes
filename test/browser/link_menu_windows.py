@@ -49,6 +49,11 @@ def main(directory):
         calendar = context.new_page()
         base = f"http://127.0.0.1:{server.server_port}/"
         calendar.on("pageerror", lambda error: print(error, flush=True))
+        calendar.on("console", lambda msg: print(msg.text, flush=True) if msg.text.startswith("input:") else None)
+        calendar.add_init_script("""for (const type of ['pointerdown', 'click', 'auxclick']) {
+            addEventListener(type, e => console.log('input:', type, e.button,
+                e.clientX, e.clientY, e.composedPath().slice(0, 3).map(el => el.localName).join('/')), true);
+        }""")
         calendar.goto(base)
         calendar.bring_to_front()
         calendar.wait_for_function("window.linkHitPoints && linkHitPoints().Draft")
@@ -57,11 +62,15 @@ def main(directory):
         calendar.keyboard.type(" still here")
         calendar.wait_for_function("linkDocument().includes('Draft still here')")
         original = calendar.evaluate("linkDocument()")
-        positions = calendar.evaluate("['first','second'].map(n => linkHitPoints()['Open the '+n+' destination'])")
+        def click_label(label):
+            point = calendar.evaluate("label => linkHitPoints()[label]", label)
+            assert point, label
+            print(f"Click {label!a} at {point}", flush=True)
+            click(*point)
+
         chrome_window = user.GetForegroundWindow()
-        for index, middle in [(0, False), (1, True), (0, True), (1, False)]:
-            pos, name = positions[index], ["first", "second"][index]
-            click(*pos)
+        for name, middle in [("first", False), ("second", True), ("first", True), ("second", False)]:
+            click_label(f"Open the {name} destination")
             anchor = calendar.get_by_role("link", name="Открыть", include_hidden=True)
             anchor.wait_for(state="visible")
             expected = base + name + ".html"
@@ -89,10 +98,13 @@ def main(directory):
             assert len(context.pages) == 2 and calendar.url == base
             print(f"{name}: one new tab at {destination.url}, foreground: {caption.value}", flush=True)
             destination.close()
+            calendar.bring_to_front()
+            calendar.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            calendar.wait_for_function("!linkHitPoints()['Открыть']")
             assert calendar.evaluate("linkDocument()") == original
 
         # Copy keeps the popup open, editing changes its target, unlink retains text.
-        click(*positions[0])
+        click_label("Open the first destination")
         anchor.wait_for(state="visible")
         context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base.rstrip("/"))
         click(*calendar.evaluate("url => linkHitPoints()[url]", base + "first.html"))
@@ -103,7 +115,7 @@ def main(directory):
         field.fill(base + "edited.html")
         field.press("Enter")
         calendar.wait_for_function("linkDocument().includes('edited.html')")
-        click(*positions[0])
+        click_label("Open the first destination")
         anchor.wait_for(state="visible")
         assert anchor.get_attribute("href") == base + "edited.html"
         click(*calendar.evaluate("linkHitPoints()['Убрать ссылку']"))
