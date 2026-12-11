@@ -53,15 +53,17 @@ def main(directory):
         calendar.wait_for_function("window.linkHitPoints && Object.keys(linkHitPoints()).length === 2")
         positions = calendar.evaluate("['first','second'].map(n => linkHitPoints()['Open the '+n+' destination'])")
         chrome_window = user.GetForegroundWindow()
-        for pos, name, middle in zip(positions, ["first", "second"], [True, False]):
+        for index, middle in [(0, False), (1, True), (0, True), (1, False)]:
+            pos, name = positions[index], ["first", "second"][index]
             click(*pos)
             anchor = calendar.get_by_role("link", name="Открыть", include_hidden=True)
             anchor.wait_for(state="visible")
             expected = base + name + ".html"
             assert anchor.get_attribute("href") == expected
-            box = anchor.bounding_box()
+            calendar.wait_for_function("linkHitPoints()['Открыть']")
+            target = calendar.evaluate("linkHitPoints()['Открыть']")
             with context.expect_page() as new_tab:
-                click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, middle)
+                click(*target, middle=middle)
             destination = new_tab.value
             destination.wait_for_url(expected)
             # Inspect the title of the actual foreground Chrome window.
@@ -81,6 +83,8 @@ def main(directory):
             assert len(context.pages) == 2 and calendar.url == base
             print(f"{name}: one new tab at {destination.url}, foreground: {caption.value}", flush=True)
             destination.close()
+            assert calendar.evaluate("Object.keys(linkHitPoints()).sort()") == [
+                "Open the first destination", "Open the second destination"]
         browser.close()
 
 

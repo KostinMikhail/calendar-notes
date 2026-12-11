@@ -22,9 +22,16 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test --no-pub
+      - run: flutter build web --release --no-pub
       - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
       - run: |
           Set-Content build/web/first.html '<title>First destination</title>'
           Set-Content build/web/second.html '<title>Second destination</title>'
           python -m pip install playwright
-          python test/browser/link_menu_windows.py build/web
+          npx --yes firebase-tools emulators:exec --only auth,firestore --project note-caledar "python test/browser/link_menu_windows.py build/web"
