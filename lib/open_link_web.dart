@@ -16,12 +16,19 @@ Widget browserOpenLink(Uri uri, VoidCallback dismiss) =>
           ..target = '_blank'
           ..rel = 'noopener noreferrer'
           ..tabIndex = -1
+          ..draggable = false
           ..setAttribute('aria-label', 'Открыть')
-          ..style.cssText = 'display:block;width:100%;height:100%;cursor:pointer';
+          ..style.cssText = 'display:block;width:100%;height:100%;pointer-events:auto;cursor:pointer';
         final stop = ((web.Event event) => event.stopPropagation()).toJS;
-        for (final type in ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+        for (final type in ['pointerdown', 'pointerup', 'mouseup']) {
           link.addEventListener(type, stop);
         }
+        // A menu press must not focus the platform view or start autoscroll
+        // between down and up. Leave navigation to click / auxclick.
+        link.addEventListener('mousedown', ((web.MouseEvent event) {
+          event.stopPropagation();
+          if (event.button == 0 || event.button == 1) event.preventDefault();
+        }).toJS);
         final activate = ((web.MouseEvent event) {
           event.stopPropagation();
           if (event.button == 0 || event.button == 1) {

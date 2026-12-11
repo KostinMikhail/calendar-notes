@@ -14,14 +14,31 @@ import 'package:flutter_quill/flutter_quill.dart';
 @JS('linkHitPoints')
 external set _hitPoints(JSFunction callback);
 
+@JS('linkDocument')
+external set _document(JSFunction callback);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _document = (() {
+    String? delta;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is QuillEditor) {
+        delta = jsonEncode(widget.controller.document.toDelta().toJson());
+        return;
+      }
+      element.visitChildren(visit);
+    }
+    WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    return delta;
+  }).toJS;
   _hitPoints = (() {
     final points = <String, List<double>>{};
     void visit(RenderObject render) {
       if (render is RenderParagraph && render.hasSize) {
         final label = render.text.toPlainText();
         if (label.startsWith('Open the ') || label == 'Открыть' ||
+            label.startsWith('Draft') || label.startsWith('http://127.0.0.1:') ||
             label == 'Изменить' || label == 'Убрать ссылку') {
           final boxes = render.getBoxesForSelection(
             const TextSelection(baseOffset: 1, extentOffset: 2),
@@ -45,6 +62,7 @@ Future<void> main() async {
       },
       {'insert': '\n'},
     ],
+    {'insert': 'Draft\n'},
   ]);
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
@@ -54,7 +72,7 @@ Future<void> main() async {
   await FirebaseFirestore.instance.collection('users').doc(user.uid)
       .collection('notes').doc(day).set({
     'delta': doc,
-    'text': 'Open the first destination\nOpen the second destination\n',
+    'text': 'Open the first destination\nOpen the second destination\nDraft\n',
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });

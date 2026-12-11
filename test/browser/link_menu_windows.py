@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import functools
 import http.server
+import json
 from pathlib import Path
 import sys
 import threading
@@ -50,7 +51,12 @@ def main(directory):
         calendar.on("pageerror", lambda error: print(error, flush=True))
         calendar.goto(base)
         calendar.bring_to_front()
-        calendar.wait_for_function("window.linkHitPoints && Object.keys(linkHitPoints()).length === 2")
+        calendar.wait_for_function("window.linkHitPoints && linkHitPoints().Draft")
+        click(*calendar.evaluate("linkHitPoints().Draft"))
+        calendar.keyboard.press("End")
+        calendar.keyboard.type(" still here")
+        calendar.wait_for_function("linkDocument().includes('Draft still here')")
+        original = calendar.evaluate("linkDocument()")
         positions = calendar.evaluate("['first','second'].map(n => linkHitPoints()['Open the '+n+' destination'])")
         chrome_window = user.GetForegroundWindow()
         for index, middle in [(0, False), (1, True), (0, True), (1, False)]:
@@ -83,8 +89,29 @@ def main(directory):
             assert len(context.pages) == 2 and calendar.url == base
             print(f"{name}: one new tab at {destination.url}, foreground: {caption.value}", flush=True)
             destination.close()
-            assert calendar.evaluate("Object.keys(linkHitPoints()).sort()") == [
-                "Open the first destination", "Open the second destination"]
+            assert calendar.evaluate("linkDocument()") == original
+
+        # Copy keeps the popup open, editing changes its target, unlink retains text.
+        click(*positions[0])
+        anchor.wait_for(state="visible")
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base.rstrip("/"))
+        click(*calendar.evaluate("url => linkHitPoints()[url]", base + "first.html"))
+        calendar.wait_for_function("async url => await navigator.clipboard.readText() === url",
+                                   arg=base + "first.html")
+        click(*calendar.evaluate("linkHitPoints()['Изменить']"))
+        field = calendar.locator("input:focus, textarea:focus")
+        field.fill(base + "edited.html")
+        field.press("Enter")
+        calendar.wait_for_function("linkDocument().includes('edited.html')")
+        click(*positions[0])
+        anchor.wait_for(state="visible")
+        assert anchor.get_attribute("href") == base + "edited.html"
+        click(*calendar.evaluate("linkHitPoints()['Убрать ссылку']"))
+        calendar.wait_for_function("!linkDocument().includes('edited.html')")
+        document = json.loads(calendar.evaluate("linkDocument()"))
+        assert "".join(op["insert"] for op in document) == "".join(
+            op["insert"] for op in json.loads(original))
+        assert any(op.get("attributes", {}).get("link") == base + "second.html" for op in document)
         browser.close()
 
 
