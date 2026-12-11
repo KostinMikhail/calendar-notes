@@ -15,7 +15,7 @@ user = ctypes.windll.user32
 user.SetProcessDPIAware()
 
 
-def click(page, x, y, middle=False):
+def click(page, x, y, middle=False, drift=0):
     # The renderer HWND can outlive a closed tab. Calibrate screen coordinates
     # against a real mousemove in the current viewport at device scale 1.
     hwnd = user.GetForegroundWindow()
@@ -34,6 +34,10 @@ def click(page, x, y, middle=False):
     origin = page.wait_for_function("window.mouseOrigin").json_value()
     assert user.SetCursorPos(round(origin[0] + x), round(origin[1] + y))
     user.mouse_event(0x20 if middle else 2, 0, 0, 0, 0)
+    if drift:
+        # A small movement inside the same menu row must not drag its URL.
+        assert user.SetCursorPos(round(origin[0] + x + drift), round(origin[1] + y))
+        time.sleep(0.1)
     user.mouse_event(0x40 if middle else 4, 0, 0, 0, 0)
 
 
@@ -76,7 +80,7 @@ def main(directory):
             calendar.wait_for_function("linkHitPoints()['Открыть']")
             target = calendar.evaluate("linkHitPoints()['Открыть']")
             with context.expect_page() as new_tab:
-                click(calendar, *target, middle=middle)
+                click(calendar, *target, middle=middle, drift=6 if name == "second" and not middle else 0)
             destination = new_tab.value
             destination.wait_for_url(expected)
             # Inspect the title of the actual foreground Chrome window.
