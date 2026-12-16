@@ -69,7 +69,7 @@ Future<void> main() async {
     WidgetsBinding.instance.rootElement?.findRenderObject()?.visitChildren(visit);
     return points.jsify();
   }).toJS;
-  final body = List.filled(20, 'A long note line under the hyperlink popup.').join('\n');
+  final body = List.filled(8, 'A long note line under the hyperlink popup.').join('\n');
   final doc = jsonEncode([
     for (final name in ['first', 'second']) ...[
       {
