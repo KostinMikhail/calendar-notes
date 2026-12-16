@@ -1,4 +1,5 @@
 """Exercise the shared hyperlink menu with Win32 mouse input and headed Chrome."""
+from contextlib import ExitStack
 import ctypes
 from ctypes import wintypes
 import functools
@@ -43,8 +44,13 @@ def click(page, x, y, middle=False, drift=0):
 
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, ExitStack() as cleanup, sync_playwright() as pw:
+        # Drain request threads before Python finalizes stderr on Windows.
+        server.daemon_threads = False
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        cleanup.callback(worker.join)
+        cleanup.callback(server.shutdown)
         browser = pw.chromium.launch(channel="chrome", headless=False,
                                      ignore_default_args=["--disable-popup-blocking"],
                                      args=["--start-maximized", "--force-device-scale-factor=1"])
