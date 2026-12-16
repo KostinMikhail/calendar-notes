@@ -92,6 +92,8 @@ Future<void> main() async {
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });
+  // The seed is cached. Keep subsequent edits pending throughout tab switches.
+  await FirebaseFirestore.instance.disableNetwork();
   runApp(MaterialApp(
     title: 'Calendar link menu fixture',
     localizationsDelegates: const [FlutterQuillLocalizations.delegate],
