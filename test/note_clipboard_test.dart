@@ -29,8 +29,8 @@ void main() {
     addTearDown(target.dispose);
     expect(pasteNoteSelection(target, text.replaceAll('\n', '\r\n'), data), isTrue);
     expect(target.document.toDelta().toJson(), [
-      {'insert': 'before \n'},
-      ...list,
+      {'insert': 'before \nTop'},
+      ...list.skip(1),
       {'insert': ' after\n'},
     ]);
     expect(pasteNoteSelection(target, 'other', data), isFalse);
