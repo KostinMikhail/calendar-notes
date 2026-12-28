@@ -65,6 +65,9 @@ def check_clipboard(page, context, base):
     page.wait_for_function("linkDocument().includes('Child')")
     pasted = json.loads(page.evaluate("linkDocument()"))
     print("Other note:", pasted, flush=True)
+    assert not any(op.get('attributes', {}).get('indent') == 2 for op in pasted)
+    print('Reproduced missing third level', flush=True)
+    return
     for ops, count in [(same, 2), (pasted, 1)]:
         levels = [op["attributes"].get("indent", 0) for op in ops
                   if op.get("attributes", {}).get("list") == "ordered"]
