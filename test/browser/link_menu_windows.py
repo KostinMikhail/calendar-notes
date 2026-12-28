@@ -43,8 +43,10 @@ def click(page, x, y, middle=False, drift=0):
 
 
 def check_clipboard(page, context, base):
-    page.goto(base + "?clipboard")
-    page.wait_for_function("window.linkHitPoints && linkHitPoints().Root")
+    page.wait_for_function("!linkHitPoints()['Открыть']")
+    page.evaluate("selectDestination(false)")
+    page.wait_for_function("linkHitPoints().Root && linkDocument()?.includes('Child')")
+    print("Source:", page.evaluate("linkDocument()"), flush=True)
     page.evaluate("""() => addEventListener('paste', e => console.log('input:',
         e.clipboardData.types.join(','), e.clipboardData.getData('text/plain')), true)""")
     click(page, *page.evaluate("linkHitPoints().Root"))
@@ -52,6 +54,7 @@ def check_clipboard(page, context, base):
     press("Control+a")
     press("Control+c")
     page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Child')")
+    print("Copied:", page.evaluate("navigator.clipboard.readText()"), flush=True)
     press("Control+End")
     press("Control+v")
     page.wait_for_function("linkDocument().split('Root').length === 3")
@@ -67,32 +70,6 @@ def check_clipboard(page, context, base):
     print("Other note:", pasted, flush=True)
     assert not any(op.get('attributes', {}).get('indent') == 2 for op in pasted)
     print('Reproduced missing third level', flush=True)
-    return
-    for ops, count in [(same, 2), (pasted, 1)]:
-        levels = [op["attributes"].get("indent", 0) for op in ops
-                  if op.get("attributes", {}).get("list") == "ordered"]
-        assert levels == [0, 1, 2] * count, levels
-        links = [op for op in ops if op.get("attributes", {}).get("link")]
-        assert len(links) == count
-        for op in links:
-            assert op["insert"] == "Open the first destination"
-            assert op["attributes"]["bold"] and op["attributes"]["link"] == base + "first.html"
-    assert "".join(op["insert"] for op in pasted) == "Target\nRoot\nOpen the first destination\nChild\n"
-    page.evaluate("selectDestination(false)")
-    page.wait_for_function("linkDocument()?.split('Root').length === 3")
-    page.evaluate("selectDestination(true)")
-    page.wait_for_function("linkHitPoints().Target && linkDocument().includes('Child')")
-    assert json.loads(page.evaluate("linkDocument()")) == pasted
-    click(page, *page.evaluate("linkHitPoints()['Open the first destination']"))
-    with context.expect_page() as opened:
-        page.get_by_role("link", name="Открыть", include_hidden=True).click()
-    opened.value.wait_for_url(base + "first.html")
-    opened.value.close()
-    page.bring_to_front()
-    page.evaluate("navigator.clipboard.writeText('Plain')")
-    press("Control+a")
-    press("Control+v")
-    page.wait_for_function("linkDocument().includes('Plain')")
 
 
 def main(directory):
