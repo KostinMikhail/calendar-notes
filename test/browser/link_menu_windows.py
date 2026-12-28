@@ -90,6 +90,16 @@ def check_clipboard(page, context, base):
     press("Control+a")
     press("Control+v")
     page.wait_for_function("linkDocument().includes('Plain')")
+    assert json.loads(page.evaluate("linkDocument()")) == [{"insert": "Plain\n"}]
+    page.evaluate("""async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 16;
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
+    }""")
+    press("Control+v")
+    page.wait_for_function("linkDocument().includes('img:')")
+    assert page.evaluate("linkDocument().includes('Plain')")
 
 
 def main(directory):

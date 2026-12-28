@@ -115,6 +115,7 @@ Future<void> main() async {
         .collection('notes').doc(other.toIso8601String().split('T').first).set({
       'delta': jsonEncode([{'insert': 'Target\n'}]),
       'text': 'Target\n',
+      'accent': '#FFD54A',
       'updatedAt': FieldValue.serverTimestamp(),
     });
     _selectDestination = ((bool destination) {
