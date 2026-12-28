@@ -10,6 +10,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+@JS('selectDestination')
+external set _selectDestination(JSFunction callback);
 
 // Expose layout coordinates only. The runner opens the real menu with Win32 input.
 @JS('linkHitPoints')
@@ -53,6 +57,7 @@ Future<void> main() async {
       if (render is RenderParagraph && render.hasSize) {
         final label = render.text.toPlainText();
         if (label.startsWith('Open the ') || label == 'Открыть' ||
+            label.startsWith('Root') || label.startsWith('Target') ||
             label.startsWith('Draft') || label.startsWith('http://127.0.0.1:') ||
             label == 'Изменить' || label == 'Убрать ссылку') {
           final boxes = render.getBoxesForSelection(
@@ -70,7 +75,17 @@ Future<void> main() async {
     return points.jsify();
   }).toJS;
   final body = List.filled(8, 'A long note line under the hyperlink popup.').join('\n');
-  final doc = jsonEncode([
+  final clipboard = Uri.base.queryParameters.containsKey('clipboard');
+  final doc = jsonEncode(clipboard ? [
+    {'insert': 'Root'},
+    {'insert': '\n', 'attributes': {'list': 'ordered'}},
+    {'insert': 'Open the first destination', 'attributes': {
+      'bold': true, 'link': Uri.base.resolve('/first.html').toString(),
+    }},
+    {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 1}},
+    {'insert': 'Child'},
+    {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 2}},
+  ] : [
     for (final name in ['first', 'second']) ...[
       {
         'insert': 'Open the $name destination',
@@ -88,12 +103,35 @@ Future<void> main() async {
   await FirebaseFirestore.instance.collection('users').doc(user.uid)
       .collection('notes').doc(day).set({
     'delta': doc,
-    'text': 'Open the first destination\nOpen the second destination\nDraft\n$body\n',
+    'text': clipboard ? 'Root\nOpen the first destination\nChild\n' : 'Open the first destination\nOpen the second destination\nDraft\n$body\n',
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });
   // The seed is cached. Keep subsequent edits pending throughout tab switches.
-  await FirebaseFirestore.instance.disableNetwork();
+  if (clipboard) {
+    final today = DateTime.now();
+    final other = DateTime(today.year, today.month, today.day == 14 ? 15 : 14);
+    await FirebaseFirestore.instance.collection('users').doc(user.uid)
+        .collection('notes').doc(other.toIso8601String().split('T').first).set({
+      'delta': jsonEncode([{'insert': 'Target\n'}]),
+      'text': 'Target\n',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    _selectDestination = ((bool destination) {
+      final date = destination ? other : today;
+      void visit(Element element) {
+        final widget = element.widget;
+        if (widget is TableCalendar) {
+          widget.onDaySelected!(date, date);
+          return;
+        }
+        element.visitChildren(visit);
+      }
+      WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    }).toJS;
+  } else {
+    await FirebaseFirestore.instance.disableNetwork();
+  }
   runApp(MaterialApp(
     title: 'Calendar link menu fixture',
     localizationsDelegates: const [FlutterQuillLocalizations.delegate],
