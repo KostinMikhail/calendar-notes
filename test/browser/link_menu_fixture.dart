@@ -22,6 +22,9 @@ external set _hitPoints(JSFunction callback);
 @JS('hitLinkText')
 external set _hitLinkText(JSFunction callback);
 
+@JS('noteCaret')
+external set _noteCaret(int offset);
+
 @JS('linkDocument')
 external set _document(JSFunction callback);
 
@@ -43,6 +46,7 @@ Future<void> main() async {
     void visit(Element element) {
       final widget = element.widget;
       if (widget is QuillEditor) {
+        _noteCaret = widget.controller.selection.extentOffset;
         delta = jsonEncode(widget.controller.document.toDelta().toJson());
         return;
       }

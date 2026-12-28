@@ -29,18 +29,15 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
   List<EmbedBuilder> get _embedBuilders =>
       const [DividerEmbedBuilder(), ImageEmbedBuilder(null)];
 
-  /// В веб-заметках Ctrl+C и Ctrl+V передаются браузеру.
+  /// В веб-заметках Ctrl+V передаётся браузерному событию paste.
   bool get _usesBrowserNotePaste => false;
 
-  bool _isBrowserClipboardKey(KeyEvent event) {
+  bool _isBrowserPasteKey(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     return _usesBrowserNotePaste &&
         !_ec.readOnly &&
         event is! KeyUpEvent &&
-        (event.physicalKey == PhysicalKeyboardKey.keyV ||
-            (event.physicalKey == PhysicalKeyboardKey.keyC &&
-                !_ec.selection.isCollapsed &&
-                !_ec.selection.textInside(_ec.document.toPlainText()).contains('\uFFFC'))) &&
+        event.physicalKey == PhysicalKeyboardKey.keyV &&
         (keyboard.isControlPressed || keyboard.isMetaPressed) &&
         !keyboard.isShiftPressed &&
         !keyboard.isAltPressed;
@@ -261,7 +258,7 @@ mixin _EditorKit<T extends StatefulWidget> on State<T> {
         // её редактору, и Tab дал бы второй отступ)
         // ignore: experimental_member_use
         onKeyPressed: (event, node) {
-          if (isEditorBrowserShortcut(event) || _isBrowserClipboardKey(event)) {
+          if (isEditorBrowserShortcut(event) || _isBrowserPasteKey(event)) {
             return KeyEventResult.skipRemainingHandlers;
           }
           if (event.logicalKey == LogicalKeyboardKey.tab && !_ec.readOnly) {

@@ -7,6 +7,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:web/web.dart' as web;
+
 import 'images.dart'
     show EncodedImage, kImageMaxSide, kMaxImageDataLength, encodedImageProblem;
 
@@ -191,7 +193,9 @@ void listenNotePaste(bool Function()? isActive,
   const format = 'application/x-calendar-notes-delta';
   final oldCopy = _copyListener;
   if (oldCopy != null) {
-    _document.removeEventListener('copy', oldCopy, true);
+    web.window.removeEventListener('copy', oldCopy, true.toJS);
+    web.window.removeEventListener('keydown', _copyKey!, true.toJS);
+    _copyKey = null;
     _copyListener = null;
   }
   final previous = _pasteListener;
@@ -202,6 +206,17 @@ void listenNotePaste(bool Function()? isActive,
   if (isActive == null || onImage == null || onText == null) return;
 
   if (copySelection != null) {
+    // Quill's shortcut writes plain text asynchronously, overwriting the
+    // browser's copy event. Let Chrome handle Ctrl+C before Flutter sees it.
+    final key = ((web.KeyboardEvent event) {
+      if (event.code == 'KeyC' && (event.ctrlKey || event.metaKey) &&
+          !event.shiftKey && !event.altKey && isActive() &&
+          copySelection() != null) {
+        event.stopImmediatePropagation();
+      }
+    }).toJS;
+    _copyKey = key;
+    web.window.addEventListener('keydown', key, true.toJS);
     final copy = ((JSObject e) {
       if (!isActive()) return;
       final event = _PasteEvent(e);
@@ -214,7 +229,7 @@ void listenNotePaste(bool Function()? isActive,
       event.stopImmediatePropagation();
     }).toJS;
     _copyListener = copy;
-    _document.addEventListener('copy', copy, true);
+    web.window.addEventListener('copy', copy, true.toJS);
   }
   final listener = ((JSObject e) {
     if (!isActive()) return;
@@ -239,6 +254,7 @@ void listenNotePaste(bool Function()? isActive,
   _document.addEventListener('paste', listener, true);
 }
 
+JSFunction? _copyKey;
 JSFunction? _copyListener;
 JSFunction? _pasteListener;
 
