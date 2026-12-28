@@ -4,6 +4,8 @@ on:
     paths:
       - 'lib/open_link*.dart'
       - 'lib/editor_kit.dart'
+      - 'lib/note_clipboard.dart'
+      - 'lib/image_web.dart'
       - 'test/browser/link_menu*'
       - '.github/workflows/link-menu.yml'
 permissions:
@@ -31,6 +33,7 @@ jobs:
           java-version: '21'
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --no-pub
+      - run: flutter test --no-pub --platform chrome test/browser/clipboard_paste_browser.dart
       - run: flutter build web --release --no-pub
       - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
       - run: |

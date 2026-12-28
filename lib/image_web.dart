@@ -73,6 +73,7 @@ extension type _DataTransfer(JSObject _) implements JSObject {
   external _FileList get files;
   external _ClipboardItems get items;
   external String getData(String type);
+  external void setData(String type, String value);
   external set dropEffect(String v);
 }
 
@@ -183,7 +184,16 @@ Future<EncodedImage?> compressImage(Uint8List bytes, String mime) async {
 /// Читаем данные самого события paste, без разрешения navigator.clipboard.
 void listenNotePaste(bool Function()? isActive,
     void Function(Future<(Uint8List, String)> reader)? onImage,
-    void Function(String text, bool hasHtml)? onText) {
+    void Function(String text, bool hasHtml)? onText, {
+    (String, String)? Function()? copySelection,
+    bool Function(String plain, String encoded)? pasteSelection,
+  }) {
+  const format = 'application/x-calendar-notes-delta';
+  final oldCopy = _copyListener;
+  if (oldCopy != null) {
+    _document.removeEventListener('copy', oldCopy, true);
+    _copyListener = null;
+  }
   final previous = _pasteListener;
   if (previous != null) {
     _document.removeEventListener('paste', previous, true);
@@ -191,6 +201,21 @@ void listenNotePaste(bool Function()? isActive,
   }
   if (isActive == null || onImage == null || onText == null) return;
 
+  if (copySelection != null) {
+    final copy = ((JSObject e) {
+      if (!isActive()) return;
+      final event = _PasteEvent(e);
+      final data = event.clipboardData;
+      final fragment = copySelection();
+      if (data == null || fragment == null) return;
+      data.setData('text/plain', fragment.$1);
+      data.setData(format, fragment.$2);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }).toJS;
+    _copyListener = copy;
+    _document.addEventListener('copy', copy, true);
+  }
   final listener = ((JSObject e) {
     if (!isActive()) return;
     final event = _PasteEvent(e);
@@ -205,6 +230,8 @@ void listenNotePaste(bool Function()? isActive,
     if (image != null) {
       onImage(_readPastedImage(image));
     } else {
+      final rich = data.getData(format);
+      if (rich.isNotEmpty && pasteSelection?.call(text, rich) == true) return;
       onText(text, hasHtml);
     }
   }).toJS;
@@ -212,6 +239,7 @@ void listenNotePaste(bool Function()? isActive,
   _document.addEventListener('paste', listener, true);
 }
 
+JSFunction? _copyListener;
 JSFunction? _pasteListener;
 
 _Blob? _firstImage(_DataTransfer data) {

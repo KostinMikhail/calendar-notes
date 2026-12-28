@@ -24,6 +24,7 @@ import 'format_menu.dart';
 import 'images.dart';
 import 'responsive_layout.dart';
 import 'limits.dart';
+import 'note_clipboard.dart';
 import 'motion.dart';
 import 'skins.dart';
 import 'spell/dictionary_dialog.dart';
@@ -1103,6 +1104,11 @@ class _CalendarPageState extends State<CalendarPage>
       (reader) => unawaited(_onPastedImage(reader)),
       (text, hasHtml) =>
           unawaited(_smartPaste(browserText: text, hasHtml: hasHtml)),
+      copySelection: () => copyNoteSelection(_controller),
+      pasteSelection: (plain, encoded) {
+        _taskPasteUntil = DateTime.now().add(const Duration(milliseconds: 300));
+        return pasteNoteSelection(_controller, plain, encoded);
+      },
     );
   }
 

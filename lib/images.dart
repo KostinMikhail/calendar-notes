@@ -36,8 +36,12 @@ Future<EncodedImage?> compressNoteImage(Uint8List bytes, String mime) =>
 /// Обработка браузерной вставки, пока активен редактор заметки.
 void onNotePaste(bool Function()? isActive,
         void Function(Future<(Uint8List, String)> reader)? onImage,
-        void Function(String text, bool hasHtml)? onText) =>
-    web.listenNotePaste(isActive, onImage, onText);
+        void Function(String text, bool hasHtml)? onText, {
+    (String, String)? Function()? copySelection,
+    bool Function(String plain, String encoded)? pasteSelection,
+  }) =>
+    web.listenNotePaste(isActive, onImage, onText,
+        copySelection: copySelection, pasteSelection: pasteSelection);
 
 /// Получатель файлов, брошенных на страницу (null — снять)
 void onImageDrops(
