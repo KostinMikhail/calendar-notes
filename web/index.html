@@ -75,6 +75,24 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // Register before Flutter installs its window capture handlers. Otherwise
+    // its Ctrl+C shortcut can replace the structured copy with plain text.
+    window.addEventListener('keydown', event => {
+      if (event.code === 'KeyC' && (event.ctrlKey || event.metaKey) &&
+          !event.shiftKey && !event.altKey && window.calendarCopySelection?.()) {
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    window.addEventListener('copy', event => {
+      const fragment = window.calendarCopySelection?.();
+      if (!fragment || !event.clipboardData) return;
+      event.clipboardData.setData('text/plain', fragment[0]);
+      event.clipboardData.setData('application/x-calendar-notes-delta', fragment[1]);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

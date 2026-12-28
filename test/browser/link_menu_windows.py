@@ -52,6 +52,7 @@ def check_clipboard(page, context, base):
     click(page, *page.evaluate("linkHitPoints().Root"))
     press = page.keyboard.press
     press("Control+a")
+    page.wait_for_function("window.calendarCopySelection?.()?.[0].endsWith('Child')")
     press("Control+c")
     page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Child')")
     print("Copied:", page.evaluate("navigator.clipboard.readText()"), flush=True)

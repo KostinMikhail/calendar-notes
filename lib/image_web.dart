@@ -7,8 +7,6 @@ import 'dart:js_interop_unsafe';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:web/web.dart' as web;
-
 import 'images.dart'
     show EncodedImage, kImageMaxSide, kMaxImageDataLength, encodedImageProblem;
 
@@ -75,7 +73,6 @@ extension type _DataTransfer(JSObject _) implements JSObject {
   external _FileList get files;
   external _ClipboardItems get items;
   external String getData(String type);
-  external void setData(String type, String value);
   external set dropEffect(String v);
 }
 
@@ -191,13 +188,7 @@ void listenNotePaste(bool Function()? isActive,
     bool Function(String plain, String encoded)? pasteSelection,
   }) {
   const format = 'application/x-calendar-notes-delta';
-  final oldCopy = _copyListener;
-  if (oldCopy != null) {
-    web.window.removeEventListener('copy', oldCopy, true.toJS);
-    web.window.removeEventListener('keydown', _copyKey!, true.toJS);
-    _copyKey = null;
-    _copyListener = null;
-  }
+  _calendarCopy = null;
   final previous = _pasteListener;
   if (previous != null) {
     _document.removeEventListener('paste', previous, true);
@@ -206,30 +197,12 @@ void listenNotePaste(bool Function()? isActive,
   if (isActive == null || onImage == null || onText == null) return;
 
   if (copySelection != null) {
-    // Quill's shortcut writes plain text asynchronously, overwriting the
-    // browser's copy event. Let Chrome handle Ctrl+C before Flutter sees it.
-    final key = ((web.KeyboardEvent event) {
-      if (event.code == 'KeyC' && (event.ctrlKey || event.metaKey) &&
-          !event.shiftKey && !event.altKey && isActive() &&
-          copySelection() != null) {
-        event.stopImmediatePropagation();
-      }
-    }).toJS;
-    _copyKey = key;
-    web.window.addEventListener('keydown', key, true.toJS);
-    final copy = ((JSObject e) {
-      if (!isActive()) return;
-      final event = _PasteEvent(e);
-      final data = event.clipboardData;
+    _calendarCopy = (() {
+      if (!isActive()) return null;
       final fragment = copySelection();
-      if (data == null || fragment == null) return;
-      data.setData('text/plain', fragment.$1);
-      data.setData(format, fragment.$2);
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      if (fragment == null) return null;
+      return [fragment.$1.toJS, fragment.$2.toJS].toJS;
     }).toJS;
-    _copyListener = copy;
-    web.window.addEventListener('copy', copy, true.toJS);
   }
   final listener = ((JSObject e) {
     if (!isActive()) return;
@@ -254,8 +227,8 @@ void listenNotePaste(bool Function()? isActive,
   _document.addEventListener('paste', listener, true);
 }
 
-JSFunction? _copyKey;
-JSFunction? _copyListener;
+@JS('calendarCopySelection')
+external set _calendarCopy(JSFunction? callback);
 JSFunction? _pasteListener;
 
 _Blob? _firstImage(_DataTransfer data) {
