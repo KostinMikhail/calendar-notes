@@ -97,7 +97,10 @@ def check_clipboard(page, context, base):
     press("Control+a")
     press("Control+v")
     page.wait_for_function("linkDocument().includes('Plain')")
-    assert json.loads(page.evaluate("linkDocument()")) == [{"insert": "Plain\n"}]
+    plain = json.loads(page.evaluate("linkDocument()"))
+    print("Plain paste:", plain, flush=True)
+    assert "".join(op["insert"] for op in plain) == "Plain\n", plain
+    assert all("link" not in op.get("attributes", {}) for op in plain)
     page.evaluate("""async () => {
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 16;

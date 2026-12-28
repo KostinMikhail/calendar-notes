@@ -40,6 +40,9 @@ import 'limits.dart';
     }
     offset = next;
   }
+  if (fragment.toList().every((op) => op.attributes?.isEmpty ?? true)) {
+    return null; // Keep Quill's existing plain-text and URL shortcuts.
+  }
   return (plain, jsonEncode(fragment.toJson()));
 }
 
@@ -76,7 +79,7 @@ bool pasteNoteSelection(QuillController editor, String plain, String encoded) {
       if (color is String && RegExp(r'^#[\da-fA-F]{6}([\da-fA-F]{2})?$').hasMatch(color)) {
         styles['color'] = color;
       }
-      if (value.trim().isEmpty && value.replaceAll('\n', '').isEmpty) {
+      if (value.replaceAll('\n', '').isEmpty) {
         final list = attrs['list'];
         if (const ['ordered', 'bullet', 'checked', 'unchecked'].contains(list)) {
           styles['list'] = list;
