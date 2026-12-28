@@ -183,7 +183,12 @@ Future<EncodedImage?> compressImage(Uint8List bytes, String mime) async {
 /// Читаем данные самого события paste, без разрешения navigator.clipboard.
 void listenNotePaste(bool Function()? isActive,
     void Function(Future<(Uint8List, String)> reader)? onImage,
-    void Function(String text, bool hasHtml)? onText) {
+    void Function(String text, bool hasHtml)? onText, {
+    (String, String)? Function()? copySelection,
+    bool Function(String plain, String encoded)? pasteSelection,
+  }) {
+  const format = 'application/x-calendar-notes-delta';
+  _calendarCopy = null;
   final previous = _pasteListener;
   if (previous != null) {
     _document.removeEventListener('paste', previous, true);
@@ -191,6 +196,14 @@ void listenNotePaste(bool Function()? isActive,
   }
   if (isActive == null || onImage == null || onText == null) return;
 
+  if (copySelection != null) {
+    _calendarCopy = (() {
+      if (!isActive()) return null;
+      final fragment = copySelection();
+      if (fragment == null) return null;
+      return [fragment.$1.toJS, fragment.$2.toJS].toJS;
+    }).toJS;
+  }
   final listener = ((JSObject e) {
     if (!isActive()) return;
     final event = _PasteEvent(e);
@@ -205,6 +218,8 @@ void listenNotePaste(bool Function()? isActive,
     if (image != null) {
       onImage(_readPastedImage(image));
     } else {
+      final rich = data.getData(format);
+      if (rich.isNotEmpty && pasteSelection?.call(text, rich) == true) return;
       onText(text, hasHtml);
     }
   }).toJS;
@@ -212,6 +227,8 @@ void listenNotePaste(bool Function()? isActive,
   _document.addEventListener('paste', listener, true);
 }
 
+@JS('calendarCopySelection')
+external set _calendarCopy(JSFunction? callback);
 JSFunction? _pasteListener;
 
 _Blob? _firstImage(_DataTransfer data) {

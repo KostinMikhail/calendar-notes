@@ -10,6 +10,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+@JS('selectDestination')
+external set _selectDestination(JSFunction callback);
 
 // Expose layout coordinates only. The runner opens the real menu with Win32 input.
 @JS('linkHitPoints')
@@ -17,6 +21,9 @@ external set _hitPoints(JSFunction callback);
 
 @JS('hitLinkText')
 external set _hitLinkText(JSFunction callback);
+
+@JS('noteCaret')
+external set _noteCaret(int offset);
 
 @JS('linkDocument')
 external set _document(JSFunction callback);
@@ -39,6 +46,7 @@ Future<void> main() async {
     void visit(Element element) {
       final widget = element.widget;
       if (widget is QuillEditor) {
+        _noteCaret = widget.controller.selection.extentOffset;
         delta = jsonEncode(widget.controller.document.toDelta().toJson());
         return;
       }
@@ -52,7 +60,9 @@ Future<void> main() async {
     void visit(RenderObject render) {
       if (render is RenderParagraph && render.hasSize) {
         final label = render.text.toPlainText();
+        if (label.contains('артинк')) points[label] = [0, 0];
         if (label.startsWith('Open the ') || label == 'Открыть' ||
+            label.startsWith('Root') || label.startsWith('Target') ||
             label.startsWith('Draft') || label.startsWith('http://127.0.0.1:') ||
             label == 'Изменить' || label == 'Убрать ссылку') {
           final boxes = render.getBoxesForSelection(
@@ -70,6 +80,16 @@ Future<void> main() async {
     return points.jsify();
   }).toJS;
   final body = List.filled(8, 'A long note line under the hyperlink popup.').join('\n');
+  final list = jsonEncode([
+    {'insert': 'Root'},
+    {'insert': '\n', 'attributes': {'list': 'ordered'}},
+    {'insert': 'Open the first destination', 'attributes': {
+      'bold': true, 'link': Uri.base.resolve('/first.html').toString(),
+    }},
+    {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 1}},
+    {'insert': 'Child'},
+    {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 2}},
+  ]);
   final doc = jsonEncode([
     for (final name in ['first', 'second']) ...[
       {
@@ -92,7 +112,38 @@ Future<void> main() async {
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });
-  // The seed is cached. Keep subsequent edits pending throughout tab switches.
+  final today = DateTime.now();
+  final source = DateTime(today.year, today.month, today.day == 13 ? 12 : 13);
+  final other = DateTime(today.year, today.month, today.day == 14 ? 15 : 14);
+  final notes = FirebaseFirestore.instance.collection('users').doc(user.uid)
+      .collection('notes');
+  Future<void> seed(DateTime date, String delta, String text) =>
+      notes.doc(date.toIso8601String().split('T').first).set({
+        'delta': delta,
+        'text': text,
+        'accent': '#FFD54A',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+  await seed(source, list, 'Root\nOpen the first destination\nChild\n');
+  await seed(other, jsonEncode([{'insert': 'Target\n'}]), 'Target\n');
+  var offline = true;
+  _selectDestination = ((bool destination) {
+    final date = destination ? other : source;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is TableCalendar) {
+        widget.onDaySelected!(date, date);
+        return;
+      }
+      element.visitChildren(visit);
+    }
+    WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    if (offline) {
+      offline = false;
+      FirebaseFirestore.instance.enableNetwork();
+    }
+  }).toJS;
+  // Keep edits pending during the original tab-switching checks.
   await FirebaseFirestore.instance.disableNetwork();
   runApp(MaterialApp(
     title: 'Calendar link menu fixture',

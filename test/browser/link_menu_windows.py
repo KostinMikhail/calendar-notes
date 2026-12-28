@@ -42,6 +42,85 @@ def click(page, x, y, middle=False, drift=0):
     user.mouse_event(0x40 if middle else 4, 0, 0, 0, 0)
 
 
+def check_clipboard(page, context, base):
+    page.wait_for_function("!linkHitPoints()['Открыть']")
+    page.evaluate("selectDestination(false)")
+    page.wait_for_function("linkHitPoints().Root && linkDocument()?.includes('Child')")
+    print("Source:", page.evaluate("linkDocument()"), flush=True)
+    page.evaluate("""() => addEventListener('paste', e => console.log('input:',
+        e.clipboardData.types.join(','), e.clipboardData.getData('text/plain')), true)""")
+    click(page, *page.evaluate("linkHitPoints().Root"))
+    press = page.keyboard.press
+    press("Control+a")
+    page.wait_for_function("window.calendarCopySelection?.()?.[0].endsWith('Child')")
+    press("Control+c")
+    page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Child')")
+    print("Copied:", page.evaluate("navigator.clipboard.readText()"), flush=True)
+    press("Control+End")
+    page.wait_for_function("linkDocument() && noteCaret === 'Root\\nOpen the first destination\\nChild'.length")
+    press("Control+v")
+    page.wait_for_function("linkDocument().split('Root').length === 3")
+    same = json.loads(page.evaluate("linkDocument()"))
+    print("Same note:", same, flush=True)
+    page.evaluate("selectDestination(true)")
+    page.wait_for_function("linkHitPoints().Target")
+    click(page, *page.evaluate("linkHitPoints().Target"))
+    page.wait_for_function("linkDocument()?.includes('Target') && noteCaret >= 0")
+    press("Control+End")
+    page.wait_for_function("linkDocument() && noteCaret === 6")
+    press("Control+v")
+    page.wait_for_function("linkDocument().includes('Child')")
+    pasted = json.loads(page.evaluate("linkDocument()"))
+    print("Other note:", pasted, flush=True)
+    for ops, count in [(same, 2), (pasted, 1)]:
+        levels = [op["attributes"].get("indent", 0) for op in ops
+                  if op.get("attributes", {}).get("list") == "ordered"]
+        assert levels == [0, 1, 2] * count, levels
+        links = [op for op in ops if op.get("attributes", {}).get("link")]
+        assert len(links) == count
+        for op in links:
+            assert op["insert"] == "Open the first destination"
+            assert op["attributes"]["bold"] and op["attributes"]["link"] == base + "first.html"
+    assert "".join(op["insert"] for op in pasted) == "Target\nRoot\nOpen the first destination\nChild\n"
+    page.evaluate("selectDestination(false)")
+    page.wait_for_function("linkDocument()?.split('Root').length === 3")
+    page.evaluate("selectDestination(true)")
+    page.wait_for_function("linkHitPoints().Target && linkDocument().includes('Child')")
+    assert json.loads(page.evaluate("linkDocument()")) == pasted
+    click(page, *page.evaluate("linkHitPoints()['Open the first destination']"))
+    with context.expect_page() as opened:
+        page.get_by_role("link", name="Открыть", include_hidden=True).click()
+    opened.value.wait_for_url(base + "first.html")
+    opened.value.close()
+    page.bring_to_front()
+    page.wait_for_function("!linkHitPoints()['Открыть']")
+    click(page, *page.evaluate("linkHitPoints().Target"))
+    press("Control+Home")
+    page.wait_for_function("linkDocument() && noteCaret === 0")
+    press("Shift+End")
+    page.wait_for_function("linkDocument() && noteCaret === 6")
+    page.evaluate("navigator.clipboard.writeText('Plain')")
+    press("Control+v")
+    page.wait_for_function("linkDocument().includes('Plain')")
+    plain = json.loads(page.evaluate("linkDocument()"))
+    print("Plain paste:", plain, flush=True)
+    assert plain == [{"insert": "Plain\nRoot"}, *pasted[1:]], plain
+    page.evaluate("""async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 16;
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
+    }""")
+    press("Control+v")
+    page.wait_for_function("""() => {
+        const status = Object.keys(linkHitPoints()).filter(s => s.includes('артинк')).join();
+        if (status && status !== window.previousStatus) console.log('input:', status);
+        window.previousStatus = status;
+        return linkDocument().includes('img:');
+    }""", timeout=45000)
+    assert page.evaluate("linkDocument().includes('Plain')")
+
+
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, ExitStack() as cleanup, sync_playwright() as pw:
@@ -58,7 +137,7 @@ def main(directory):
         calendar = context.new_page()
         base = f"http://127.0.0.1:{server.server_port}/"
         calendar.on("pageerror", lambda error: print(error, flush=True))
-        calendar.on("console", lambda msg: print(msg.text, flush=True) if msg.text.startswith("input:") else None)
+        calendar.on("console", lambda msg: print(msg.text, flush=True) if msg.type == "error" or msg.text.startswith("input:") else None)
         calendar.add_init_script("""for (const type of ['pointerdown', 'click', 'auxclick']) {
             addEventListener(type, e => console.log('input:', type, e.button,
                 e.clientX, e.clientY, e.composedPath().slice(0, 3).map(el => el.localName).join('/')), true);
@@ -147,8 +226,10 @@ def main(directory):
         assert "".join(op["insert"] for op in document) == "".join(
             op["insert"] for op in json.loads(original))
         assert any(op.get("attributes", {}).get("link") == base + "second.html" for op in document)
+        check_clipboard(calendar, context, base)
         browser.close()
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     main(Path(sys.argv[1]).resolve())
