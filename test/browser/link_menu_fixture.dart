@@ -60,6 +60,7 @@ Future<void> main() async {
     void visit(RenderObject render) {
       if (render is RenderParagraph && render.hasSize) {
         final label = render.text.toPlainText();
+        if (label.contains('артинк')) points[label] = [0, 0];
         if (label.startsWith('Open the ') || label == 'Открыть' ||
             label.startsWith('Root') || label.startsWith('Target') ||
             label.startsWith('Draft') || label.startsWith('http://127.0.0.1:') ||
@@ -125,6 +126,7 @@ Future<void> main() async {
       });
   await seed(source, list, 'Root\nOpen the first destination\nChild\n');
   await seed(other, jsonEncode([{'insert': 'Target\n'}]), 'Target\n');
+  var offline = true;
   _selectDestination = ((bool destination) {
     final date = destination ? other : source;
     void visit(Element element) {
@@ -136,7 +138,10 @@ Future<void> main() async {
       element.visitChildren(visit);
     }
     WidgetsBinding.instance.rootElement?.visitChildren(visit);
-    FirebaseFirestore.instance.enableNetwork();
+    if (offline) {
+      offline = false;
+      FirebaseFirestore.instance.enableNetwork();
+    }
   }).toJS;
   // Keep edits pending during the original tab-switching checks.
   await FirebaseFirestore.instance.disableNetwork();
