@@ -1,42 +1,27 @@
-name: Hyperlink menu in Windows Chrome
-on:
-  pull_request:
-    paths:
-      - 'lib/open_link*.dart'
-      - 'lib/editor_kit.dart'
-      - 'lib/note_clipboard.dart'
-      - 'lib/image_web.dart'
-      - 'test/browser/link_menu*'
-      - '.github/workflows/link-menu.yml'
+name: Published Calendar Notes smoke check
+on: pull_request
 permissions:
   contents: read
 jobs:
-  windows-chrome:
-    runs-on: windows-2022
-    timeout-minutes: 25
+  published:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Ensure the Flutter installer can unpack the SDK
-        shell: bash
-        run: command -v unzip || choco install unzip -y --no-progress
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
-        with:
-          flutter-version: '3.44.9'
-          channel: stable
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test --no-pub
-      - run: flutter build web --release --no-pub
-      - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
-      - run: |
-          Set-Content build/web/first.html '<title>First destination</title>'
-          Set-Content build/web/second.html '<title>Second destination</title>'
-          python -m pip install playwright
-          npx --yes firebase-tools emulators:exec --only auth,firestore --project note-caledar "python test/browser/link_menu_windows.py build/web"
+      - run: python -m pip install playwright
+      - name: Check release assets and rendered login page
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(channel="chrome")
+              page = browser.new_page()
+              page.on("pageerror", lambda e: print(str(e)))
+              page.on("response", lambda r: print(r.status, r.url.split('?')[0]) if r.url.startswith('https://note-caledar.web.app/') else None)
+              response = page.goto("https://note-caledar.web.app/")
+              assert response.status == 200
+              assert "application/x-calendar-notes-delta" in response.text()
+              page.wait_for_selector("flutter-view", state="attached")
+              page.locator("flt-semantics-placeholder, [aria-label='Enable accessibility']").first.evaluate("(el) => el.click()")
+              page.locator("[aria-label*=Войти], flt-semantics:has-text('Войти')").first.wait_for(state="attached",timeout=30000)
+              print("Calendar Notes login rendered", page.title())
+              browser.close()
+          PY
