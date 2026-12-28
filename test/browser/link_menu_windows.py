@@ -43,8 +43,10 @@ def click(page, x, y, middle=False, drift=0):
 
 
 def check_clipboard(page, context, base):
-    page.goto(base + "?clipboard")
-    page.wait_for_function("window.linkHitPoints && linkHitPoints().Root")
+    page.wait_for_function("!linkHitPoints()['Открыть']")
+    page.evaluate("selectDestination(false)")
+    page.wait_for_function("linkHitPoints().Root && linkDocument()?.includes('Child')")
+    print("Source:", page.evaluate("linkDocument()"), flush=True)
     page.evaluate("""() => addEventListener('paste', e => console.log('input:',
         e.clipboardData.types.join(','), e.clipboardData.getData('text/plain')), true)""")
     click(page, *page.evaluate("linkHitPoints().Root"))
@@ -52,6 +54,7 @@ def check_clipboard(page, context, base):
     press("Control+a")
     press("Control+c")
     page.wait_for_function("async () => (await navigator.clipboard.readText()).includes('Child')")
+    print("Copied:", page.evaluate("navigator.clipboard.readText()"), flush=True)
     press("Control+End")
     press("Control+v")
     page.wait_for_function("linkDocument().split('Root').length === 3")

@@ -75,8 +75,7 @@ Future<void> main() async {
     return points.jsify();
   }).toJS;
   final body = List.filled(8, 'A long note line under the hyperlink popup.').join('\n');
-  final clipboard = Uri.base.queryParameters.containsKey('clipboard');
-  final doc = jsonEncode(clipboard ? [
+  final list = jsonEncode([
     {'insert': 'Root'},
     {'insert': '\n', 'attributes': {'list': 'ordered'}},
     {'insert': 'Open the first destination', 'attributes': {
@@ -85,7 +84,8 @@ Future<void> main() async {
     {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 1}},
     {'insert': 'Child'},
     {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 2}},
-  ] : [
+  ]);
+  final doc = jsonEncode([
     for (final name in ['first', 'second']) ...[
       {
         'insert': 'Open the $name destination',
@@ -103,36 +103,39 @@ Future<void> main() async {
   await FirebaseFirestore.instance.collection('users').doc(user.uid)
       .collection('notes').doc(day).set({
     'delta': doc,
-    'text': clipboard ? 'Root\nOpen the first destination\nChild\n' : 'Open the first destination\nOpen the second destination\nDraft\n$body\n',
+    'text': 'Open the first destination\nOpen the second destination\nDraft\n$body\n',
     'accent': '#FFD54A',
     'updatedAt': FieldValue.serverTimestamp(),
   });
-  // The seed is cached. Keep subsequent edits pending throughout tab switches.
-  if (clipboard) {
-    final today = DateTime.now();
-    final other = DateTime(today.year, today.month, today.day == 14 ? 15 : 14);
-    await FirebaseFirestore.instance.collection('users').doc(user.uid)
-        .collection('notes').doc(other.toIso8601String().split('T').first).set({
-      'delta': jsonEncode([{'insert': 'Target\n'}]),
-      'text': 'Target\n',
-      'accent': '#FFD54A',
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    _selectDestination = ((bool destination) {
-      final date = destination ? other : today;
-      void visit(Element element) {
-        final widget = element.widget;
-        if (widget is TableCalendar) {
-          widget.onDaySelected!(date, date);
-          return;
-        }
-        element.visitChildren(visit);
+  final today = DateTime.now();
+  final source = DateTime(today.year, today.month, today.day == 13 ? 12 : 13);
+  final other = DateTime(today.year, today.month, today.day == 14 ? 15 : 14);
+  final notes = FirebaseFirestore.instance.collection('users').doc(user.uid)
+      .collection('notes');
+  Future<void> seed(DateTime date, String delta, String text) =>
+      notes.doc(date.toIso8601String().split('T').first).set({
+        'delta': delta,
+        'text': text,
+        'accent': '#FFD54A',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+  await seed(source, list, 'Root\nOpen the first destination\nChild\n');
+  await seed(other, jsonEncode([{'insert': 'Target\n'}]), 'Target\n');
+  _selectDestination = ((bool destination) {
+    final date = destination ? other : source;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is TableCalendar) {
+        widget.onDaySelected!(date, date);
+        return;
       }
-      WidgetsBinding.instance.rootElement?.visitChildren(visit);
-    }).toJS;
-  } else {
-    await FirebaseFirestore.instance.disableNetwork();
-  }
+      element.visitChildren(visit);
+    }
+    WidgetsBinding.instance.rootElement?.visitChildren(visit);
+    FirebaseFirestore.instance.enableNetwork();
+  }).toJS;
+  // Keep edits pending during the original tab-switching checks.
+  await FirebaseFirestore.instance.disableNetwork();
   runApp(MaterialApp(
     title: 'Calendar link menu fixture',
     localizationsDelegates: const [FlutterQuillLocalizations.delegate],
