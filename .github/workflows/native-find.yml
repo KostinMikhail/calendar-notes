@@ -29,5 +29,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter test --no-pub --platform chrome test/redo_test.dart
       - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/note_find_fixture.dart
+      - run: python -m pip install playwright pillow
+      - run: xvfb-run -a python test/browser/typing_geometry.py build/web
       - run: sudo apt-get update -qq && sudo apt-get install -y xdotool python3-pil python3-websocket tesseract-ocr xvfb
       - run: xvfb-run -a -s '-screen 0 1280x800x24' /usr/bin/python3 test/browser/native_find_desktop.py build/web

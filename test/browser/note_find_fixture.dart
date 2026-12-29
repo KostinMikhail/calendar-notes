@@ -1,11 +1,17 @@
 // Standalone desktop-browser fixture. Builds with the same Quill paragraph
 // painter as the calendar and needs no account or access to personal notes.
+import 'dart:js_interop';
+
 import 'package:calendar_notes/note_text_web.dart';
 import 'package:calendar_notes/editor_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
+@JS('noteState')
+external set _noteState(JSFunction callback);
+
 void main() {
+  final reference = Uri.base.queryParameters.containsKey('reference');
   final controller = QuillController.basic()
     ..document = Document.fromJson([
       {'insert': 'Calendar '},
@@ -15,6 +21,10 @@ void main() {
       },
       {'insert': ' phrase\nW\nSeveral glyphs\n'},
     ]);
+  _noteState = (() => [
+    controller.document.toPlainText(),
+    controller.selection.extentOffset,
+  ].jsify()).toJS;
   final scroll = ScrollController();
   runApp(
     MaterialApp(
@@ -35,7 +45,7 @@ void main() {
                     : null,
                 textSpanBuilder:
                     (context, node, offset, text, style, recognizer) =>
-                        browserNoteSpan(
+                        reference ? defaultSpanBuilder(context, node, offset, text, style, recognizer) : browserNoteSpan(
                           context,
                           defaultSpanBuilder(
                             context,
