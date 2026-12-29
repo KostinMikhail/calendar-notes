@@ -97,7 +97,6 @@ def styled(page, url):
         page.evaluate("s => placeCaret(noteState()[0].indexOf(s) + 2)", word)
         capture(page)
         keys.type("x")
-        print(word, page.evaluate("noteState()[0].slice(0, 32)"), flush=True)
         page.wait_for_function("s => noteState()[0].includes(s)", arg=word[:2] + "x" + word[2:])
     page.evaluate("placeCaret(noteState()[0].indexOf('Existing'))")
     capture(page)
@@ -115,32 +114,34 @@ def main(directory):
         pw = stack.enter_context(sync_playwright())
         base = f"http://127.0.0.1:{server.server_port}/"
         windows = sys.platform == "win32"
-        for scale in ([1, 1.25, 1.5] if windows else [1]):
+        cases = ([(1, 100), (1.25, 100), (1.5, 100)] if windows else
+                 [(1, 100), (1, 90), (1, 110), (1, 125)])
+        for scale, zoom in cases:
             browser = pw.chromium.launch(channel="chrome", headless=False,
                                          args=[f"--force-device-scale-factor={scale}"])
             page = browser.new_page(no_viewport=True)
             page.on("pageerror", lambda error: print(error, flush=True))
             page.goto(base)
-            for zoom in ([100] if windows else [100, 90, 110, 125]):
-                if zoom != 100:
-                    if zoom == 110:
-                        subprocess.run(["xdotool", "key", "ctrl+0"], check=True)
-                        page.wait_for_function("devicePixelRatio === 1")
-                    shortcut = "ctrl+minus" if zoom == 90 else "ctrl+equal"
+            page.bring_to_front()
+            page.wait_for_function("window.noteState && document.querySelector('flt-platform-view svg')")
+            if zoom != 100:
+                shortcut = "ctrl+minus" if zoom == 90 else "ctrl+equal"
+                for step in ([110, 125] if zoom == 125 else [zoom]):
                     subprocess.run(["xdotool", "key", shortcut], check=True)
-                page.wait_for_function("d => Math.abs(devicePixelRatio - d) < 0.01",
-                                       arg=scale * zoom / 100)
-                native, expected = measure(page, base + "?reference")
-                normal, caret = measure(page, base)
-                print(f"scale={scale} zoom={zoom} caret={caret} reference={expected} "
-                      f"pixel difference={ImageChops.difference(normal, native).getbbox()}", flush=True)
-                assert caret == expected
-                assert normal.tobytes() == native.tobytes(), "Glyph positions differ from Quill"
-                sustained(page)
-                if zoom == 100:
-                    plain = styled(page, base + "?styled&reference")
-                    painted = styled(page, base + "?styled")
-                    assert plain.tobytes() == painted.tobytes(), "Styled text shifted"
+                    page.wait_for_function("d => Math.abs(devicePixelRatio - d) < 0.01", arg=step / 100)
+            page.wait_for_function("d => Math.abs(devicePixelRatio - d) < 0.01",
+                                   arg=scale * zoom / 100)
+            native, expected = measure(page, base + "?reference")
+            normal, caret = measure(page, base)
+            print(f"scale={scale} zoom={zoom} caret={caret} reference={expected} "
+                  f"pixel difference={ImageChops.difference(normal, native).getbbox()}", flush=True)
+            assert caret == expected
+            assert normal.tobytes() == native.tobytes(), "Glyph positions differ from Quill"
+            sustained(page)
+            if zoom == 100:
+                plain = styled(page, base + "?styled&reference")
+                painted = styled(page, base + "?styled")
+                assert plain.tobytes() == painted.tobytes(), "Styled text shifted"
             browser.close()
 
 
