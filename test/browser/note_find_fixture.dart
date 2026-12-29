@@ -7,6 +7,9 @@ import 'package:calendar_notes/editor_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 
+@JS('placeCaret')
+external set _placeCaret(JSFunction callback);
+
 @JS('noteState')
 external set _noteState(JSFunction callback);
 
@@ -31,6 +34,11 @@ void main() {
       },
       {'insert': ' phrase\nW\nSeveral glyphs\n'},
     ]);
+  _placeCaret = ((int offset) {
+    controller.updateSelection(
+      TextSelection.collapsed(offset: offset), ChangeSource.local,
+    );
+  }).toJS;
   _noteState = (() => [
     controller.document.toPlainText(),
     controller.selection.extentOffset,

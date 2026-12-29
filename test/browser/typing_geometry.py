@@ -89,19 +89,18 @@ def sustained(page):
 def styled(page, url):
     page.goto(url)
     page.wait_for_function("window.noteState && document.querySelector('flt-platform-view svg')")
-    page.mouse.click(68, 34)
+    page.mouse.click(50, 34)
     keys = page.keyboard
     keys.press("Control+Home")
-    for i, word in enumerate(["Alpha", "Bravo", "Gamma", "Delta"]):
-        if i:
-            keys.press("ArrowDown")
-        keys.press("Home")
-        keys.press("ArrowRight")
-        keys.press("ArrowRight")
+    page.wait_for_function("noteState()[1] === 0")
+    for word in ["Alpha", "Bravo", "Gamma", "Delta"]:
+        page.evaluate("s => placeCaret(noteState()[0].indexOf(s) + 2)", word)
+        capture(page)
         keys.type("x")
+        print(word, page.evaluate("noteState()[0].slice(0, 32)"), flush=True)
         page.wait_for_function("s => noteState()[0].includes(s)", arg=word[:2] + "x" + word[2:])
-    keys.press("ArrowDown")
-    keys.press("Home")
+    page.evaluate("placeCaret(noteState()[0].indexOf('Existing'))")
+    capture(page)
     keys.type("Additional text. ")
     page.wait_for_function("noteState()[0].includes('Additional text.')")
     return capture(page).crop((24, 24, 220, 92))
