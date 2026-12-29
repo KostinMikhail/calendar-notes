@@ -13,7 +13,17 @@ external set _noteState(JSFunction callback);
 void main() {
   final reference = Uri.base.queryParameters.containsKey('reference');
   final controller = QuillController.basic()
-    ..document = Document.fromJson([
+    ..document = Document.fromJson(Uri.base.queryParameters.containsKey('styled') ? [
+      {'insert': 'Alpha', 'attributes': {'bold': true}},
+      {'insert': '\n', 'attributes': {'list': 'ordered'}},
+      {'insert': 'Bravo', 'attributes': {'italic': true}},
+      {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': 1}},
+      {'insert': 'Gamma', 'attributes': {'underline': true}},
+      {'insert': '\n', 'attributes': {'list': 'bullet'}},
+      {'insert': 'Delta', 'attributes': {'link': 'https://example.org/'}},
+      {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 2}},
+      {'insert': 'Existing paragraph. ' * 250 + '\n'},
+    ] : [
       {'insert': 'Calendar '},
       {
         'insert': 'native',

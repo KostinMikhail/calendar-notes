@@ -86,6 +86,27 @@ def sustained(page):
     page.wait_for_function("Array.from(document.querySelectorAll('svg text')).some(t => t.getBBox().height > 40)")
 
 
+def styled(page, url):
+    page.goto(url)
+    page.wait_for_function("window.noteState && document.querySelector('flt-platform-view svg')")
+    page.mouse.click(68, 34)
+    keys = page.keyboard
+    keys.press("Control+Home")
+    for i, word in enumerate(["Alpha", "Bravo", "Gamma", "Delta"]):
+        if i:
+            keys.press("ArrowDown")
+        keys.press("Home")
+        keys.press("ArrowRight")
+        keys.press("ArrowRight")
+        keys.type("x")
+        page.wait_for_function("s => noteState()[0].includes(s)", arg=word[:2] + "x" + word[2:])
+    keys.press("ArrowDown")
+    keys.press("Home")
+    keys.type("Additional text. ")
+    page.wait_for_function("noteState()[0].includes('Additional text.')")
+    return capture(page).crop((24, 24, 220, 92))
+
+
 def main(directory):
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
     with ExitStack() as stack:
@@ -103,8 +124,11 @@ def main(directory):
             page.goto(base)
             for zoom in ([100] if windows else [100, 90, 110, 125]):
                 if zoom != 100:
-                    shortcuts = {90: ["ctrl+minus"], 110: ["ctrl+0", "ctrl+plus"], 125: ["ctrl+plus"]}
-                    subprocess.run(["xdotool", "key", *shortcuts[zoom]], check=True)
+                    if zoom == 110:
+                        subprocess.run(["xdotool", "key", "ctrl+0"], check=True)
+                        page.wait_for_function("devicePixelRatio === 1")
+                    shortcut = "ctrl+minus" if zoom == 90 else "ctrl+equal"
+                    subprocess.run(["xdotool", "key", shortcut], check=True)
                 page.wait_for_function("d => Math.abs(devicePixelRatio - d) < 0.01",
                                        arg=scale * zoom / 100)
                 native, expected = measure(page, base + "?reference")
@@ -114,6 +138,10 @@ def main(directory):
                 assert caret == expected
                 assert normal.tobytes() == native.tobytes(), "Glyph positions differ from Quill"
                 sustained(page)
+                if zoom == 100:
+                    plain = styled(page, base + "?styled&reference")
+                    painted = styled(page, base + "?styled")
+                    assert plain.tobytes() == painted.tobytes(), "Styled text shifted"
             browser.close()
 
 
