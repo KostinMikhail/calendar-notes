@@ -1,6 +1,5 @@
-// Keep Quill's layout, hit testing, selection, IME and document model. Paint
-// the glyphs of note paragraphs as visible SVG text in one browser surface.
-// Chrome can highlight that text directly, including across adjacent styles.
+// Quill paints text and the caret with the same paragraph metrics.
+// SVG supplies searchable text and match bounds for Chrome's native Find.
 import 'dart:js_interop';
 import 'dart:math' as math;
 
@@ -36,13 +35,7 @@ class _BrowserSpan extends TextSpan {
         text: original.text,
         recognizer: original.recognizer,
         mouseCursor: original.mouseCursor,
-        // Only glyph ink moves to SVG. Quill still paints backgrounds,
-        // selection, decorations, the caret, and inline widgets.
-        style: (original.style ?? const TextStyle()).copyWith(
-          foreground: Paint()..color = const Color(0x00000000),
-          decorationColor:
-              original.style?.decorationColor ?? original.style?.color,
-        ),
+        style: original.style,
       );
   final TextSpan original;
 }
@@ -326,10 +319,9 @@ class _LineInk {
           'font-style',
           style.fontStyle == FontStyle.italic ? 'italic' : 'normal',
         )
-        ..setAttribute(
-          'fill',
-          _cssColor(style.color ?? const Color(0xff000000)),
-        )
+        // textLength fits the whole run, not individual caret boundaries.
+        // Keep its glyphs transparent while allowing native Find highlights.
+        ..setAttribute('fill', 'transparent')
         ..textContent = text.substring(index, end);
       final width = math.max(0.0, box.right - box.left);
       if (fitGlyphs && width > 0) {
@@ -340,10 +332,5 @@ class _LineInk {
       hasInk = true;
       index = end;
     }
-  }
-
-  String _cssColor(Color color) {
-    final argb = color.toARGB32();
-    return 'rgba(${(argb >> 16) & 255},${(argb >> 8) & 255},${argb & 255},${color.a})';
   }
 }

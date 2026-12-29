@@ -70,6 +70,10 @@ def check_clipboard(page, context, base):
     page.wait_for_function("linkDocument() && noteCaret === 6")
     press("Control+v")
     page.wait_for_function("linkDocument().includes('Child')")
+    # Keep typing across the five-second autosave interval immediately after paste.
+    suffix = " typing 123" * 6
+    page.keyboard.type(suffix, delay=90)
+    page.wait_for_function("s => linkDocument().includes('Child' + s)", arg=suffix)
     pasted = json.loads(page.evaluate("linkDocument()"))
     print("Other note:", pasted, flush=True)
     for ops, count in [(same, 2), (pasted, 1)]:
@@ -81,7 +85,7 @@ def check_clipboard(page, context, base):
         for op in links:
             assert op["insert"] == "Open the first destination"
             assert op["attributes"]["bold"] and op["attributes"]["link"] == base + "first.html"
-    assert "".join(op["insert"] for op in pasted) == "Target\nRoot\nOpen the first destination\nChild\n"
+    assert "".join(op["insert"] for op in pasted) == "Target\nRoot\nOpen the first destination\nChild" + suffix + "\n"
     page.evaluate("selectDestination(false)")
     page.wait_for_function("linkDocument()?.split('Root').length === 3")
     page.evaluate("selectDestination(true)")
