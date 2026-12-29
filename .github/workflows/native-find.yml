@@ -8,6 +8,7 @@ on:
       - 'lib/editor_utils.dart'
       - 'test/browser/note_find_fixture.dart'
       - 'test/browser/native_find_desktop.py'
+      - 'test/browser/typing_geometry.py'
       - '.github/workflows/native-find.yml'
 
 permissions:

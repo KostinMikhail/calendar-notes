@@ -43,19 +43,12 @@ void main() {
                 onKeyPressed: (event, _) => isEditorBrowserShortcut(event)
                     ? KeyEventResult.skipRemainingHandlers
                     : null,
-                textSpanBuilder:
-                    (context, node, offset, text, style, recognizer) =>
-                        reference ? defaultSpanBuilder(context, node, offset, text, style, recognizer) : browserNoteSpan(
-                          context,
-                          defaultSpanBuilder(
-                            context,
-                            node,
-                            offset,
-                            text,
-                            style,
-                            recognizer,
-                          ),
-                        ),
+                textSpanBuilder: (context, node, offset, text, style, recognizer) {
+                  final span = defaultSpanBuilder(
+                    context, node, offset, text, style, recognizer,
+                  );
+                  return reference ? span : browserNoteSpan(context, span);
+                },
               ),
             ),
             controller,

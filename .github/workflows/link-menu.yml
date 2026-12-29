@@ -6,6 +6,9 @@ on:
       - 'lib/editor_kit.dart'
       - 'lib/note_clipboard.dart'
       - 'lib/image_web.dart'
+      - 'lib/note_text_web.dart'
+      - 'test/browser/typing_geometry.py'
+      - 'test/browser/note_find_fixture.dart'
       - 'test/browser/link_menu*'
       - '.github/workflows/link-menu.yml'
 permissions:
@@ -34,9 +37,11 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --no-pub
       - run: flutter build web --release --no-pub
+      - run: python -m pip install playwright pillow
+      - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/note_find_fixture.dart
+      - run: python test/browser/typing_geometry.py build/web
       - run: flutter build web --release --no-pub --no-web-resources-cdn -t test/browser/link_menu_fixture.dart
       - run: |
           Set-Content build/web/first.html '<title>First destination</title>'
           Set-Content build/web/second.html '<title>Second destination</title>'
-          python -m pip install playwright
           npx --yes firebase-tools emulators:exec --only auth,firestore --project note-caledar "python test/browser/link_menu_windows.py build/web"

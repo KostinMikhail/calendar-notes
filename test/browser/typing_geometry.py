@@ -1,9 +1,11 @@
-"""Compare actual desktop Chrome pixels with Quill's own paragraph painter."""
+"""Check real pixels of the note painter against the same editor without SVG."""
 import functools
 import http.server
 import io
+import subprocess
 import sys
 import threading
+import time
 from contextlib import ExitStack
 
 from PIL import Image, ImageChops
@@ -12,39 +14,72 @@ from playwright.sync_api import sync_playwright
 
 def capture(page):
     page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    return Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    return Image.open(io.BytesIO(page.screenshot(scale="css"))).convert("RGB")
+
+
+def caret_position(page):
+    # Only the caret blinks while the document is stationary.
+    box = (24, 24, 215, 50)
+    initial = capture(page).crop(box)
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        diff = ImageChops.difference(initial, capture(page).crop(box)).getbbox()
+        if diff and diff[3] - diff[1] >= 8:
+            assert diff[2] - diff[0] <= 6, diff
+            return box[0] + (diff[0] + diff[2]) / 2
+    raise AssertionError("No blinking caret in the test line")
 
 
 def measure(page, url):
     page.goto(url)
-    page.wait_for_function("window.noteState && document.querySelector('flutter-view')")
-    page.wait_for_function("document.querySelector('flt-platform-view svg')")
+    page.wait_for_function("window.noteState && document.querySelector('flt-platform-view svg')")
     page.mouse.click(44, 34)
     keys = page.keyboard
     keys.press("Control+a")
     keys.press("Backspace")
     page.wait_for_function("noteState()[0].trim() === ''")
-    prefix = "iiiiiiiiiiiiiiiiiiii"
+    prefix = "i" * 20
     keys.type(prefix, delay=35)
     page.wait_for_function("s => noteState()[0].trim() === s", arg=prefix)
     before = capture(page)
-    keys.type("WWWWWWWWWWWW")
+    keys.type("W" * 12)
     page.wait_for_function("noteState()[0].includes('WWWWWWWWWWWW')")
     after = capture(page)
-    # Leftmost part of the line excludes both the caret and new characters.
+    # This crop excludes both the original caret and the appended characters.
     box = (24, 24, 78, 50)
     shift = ImageChops.difference(before.crop(box), after.crop(box))
-    print("Changed prefix pixels:", sum(bool(v) for v in shift.convert("L").getdata()), flush=True)
+    assert not shift.getbbox(), f"Prefix changed at {shift.getbbox()}"
     keys.press("Home")
-    for _ in range(len(prefix)):
+    for _ in prefix:
         keys.press("ArrowRight")
+    page.wait_for_function("noteState()[1] === 20")
+    caret = caret_position(page)
+    keys.press("End")
+    page.mouse.click(caret, 34)
     page.wait_for_function("noteState()[1] === 20")
     keys.type("!")
     page.wait_for_function("noteState()[0][20] === '!'")
-    dark = after.convert("L")
-    columns = [x for x in range(24, 220) if min(dark.crop((x, 24, x+1, 50)).getdata()) < 170]
-    print("Ink columns:", columns, flush=True)
-    return after.crop((24, 24, 215, 50)), shift
+    return after.crop((24, 24, 215, 50)), caret
+
+
+def sustained(page):
+    keys = page.keyboard
+    keys.press("Backspace")
+    keys.press("Home")
+    keys.type("A")
+    keys.press("Home")
+    keys.press("Delete")
+    keys.press("End")
+    keys.press("Enter")
+    for i in range(40):
+        keys.insert_text("Привет, мир!   ")
+        keys.type(f"Hello {i}.   ")
+    page.wait_for_function("noteState()[0].includes('Hello 39.')")
+    text = page.evaluate("noteState()[0]")
+    assert text.count("Привет, мир!   ") == 40
+    assert text.startswith("i" * 20 + "W" * 12 + "\n")
+    # More than one visual line for the second logical paragraph.
+    page.wait_for_function("Array.from(document.querySelectorAll('svg text')).some(t => t.getBBox().height > 40)")
 
 
 def main(directory):
@@ -54,17 +89,28 @@ def main(directory):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         stack.callback(server.shutdown)
         pw = stack.enter_context(sync_playwright())
-        browser = pw.chromium.launch(channel="chrome", headless=False)
-        page = browser.new_page(viewport={"width": 900, "height": 600})
-        page.on("pageerror", lambda error: print(error, flush=True))
         base = f"http://127.0.0.1:{server.server_port}/"
-        normal, shift = measure(page, base)
-        native, _ = measure(page, base + "?reference")
-        print("Different pixels from native Quill:", ImageChops.difference(
-            normal, native).convert("L").getbbox(), flush=True)
-        assert not shift.getbbox(), "The typed prefix moved"
-        assert normal.tobytes() == native.tobytes(), "Glyph positions differ from Quill"
-        browser.close()
+        windows = sys.platform == "win32"
+        for scale in ([1, 1.25, 1.5] if windows else [1]):
+            browser = pw.chromium.launch(channel="chrome", headless=False,
+                                         args=[f"--force-device-scale-factor={scale}"])
+            page = browser.new_page(no_viewport=True)
+            page.on("pageerror", lambda error: print(error, flush=True))
+            page.goto(base)
+            for zoom in ([100] if windows else [100, 90, 110, 125]):
+                if zoom != 100:
+                    shortcuts = {90: ["ctrl+minus"], 110: ["ctrl+0", "ctrl+plus"], 125: ["ctrl+plus"]}
+                    subprocess.run(["xdotool", "key", *shortcuts[zoom]], check=True)
+                page.wait_for_function("d => Math.abs(devicePixelRatio - d) < 0.01",
+                                       arg=scale * zoom / 100)
+                native, expected = measure(page, base + "?reference")
+                normal, caret = measure(page, base)
+                print(f"scale={scale} zoom={zoom} caret={caret} reference={expected} "
+                      f"pixel difference={ImageChops.difference(normal, native).getbbox()}", flush=True)
+                assert caret == expected
+                assert normal.tobytes() == native.tobytes(), "Glyph positions differ from Quill"
+                sustained(page)
+            browser.close()
 
 
 if __name__ == "__main__":
